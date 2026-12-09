@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chesslab"
+version = "0.1.0"
+description = "Self-hosted personal chess analysis and training platform (Phase 1: Data Acquisition)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic==1.20.1",
+    "chess==1.11.2",
+    "httpx==0.29.0",
+    "python-chess==1.999",
+    "sqlalchemy==2.1.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+]
+
+[project.scripts]
+chesslab = "chesslab.cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+include = ["chesslab*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend", "."]
+markers = [
+    "live_api: tests that make real network requests to api.chess.com (excluded by default)",
+]
+addopts = "-m 'not live_api'"

@@ -21,20 +21,21 @@ Die Entwicklung erfolgt strikt phasenweise mit messbaren Abnahmekriterien (GO/NO
 
 ---
 
-## Phase 1 – Data Acquisition
+## Phase 1 – Data Acquisition *(Status: Abgeschlossen & empirisch abgenommen)*
 
 **Ziel:** Vollständiger, idempotenter, fehlertoleranter Import aller abgeschlossenen Partien von `sajanthinio` in SQLite (WAL) inkl. inkrementeller Synchronisation.
 
 - **Liefergegenstände:**
-  - Python-3.12-Projektsetup (`pyproject.toml`, `pytest`, `ruff`, `alembic`, `sqlalchemy`, `httpx`, `python-chess`)
-  - SQLite-WAL-Datenbank mit Alembic-Migrationen für Kernentitäten (`players`, `rating_snapshots`, `games`, `moves`, `sync_state`, `jobs`)
-  - Sequenzieller Chess.com-API-Client (`User-Agent`, `gzip`, `If-None-Match` → `304`, Backoff, Toleranz für leere Archive wie `2026/06`)
-  - Fehlertoleranter PGN-Parser mit Stellungsrekonstruktion aus Zughistorie, Normalisierung (4→6-Feld-FEN), Daily-vs-Live-`[%clk]`-Trennung, Fallback-Identitäten und expliziter Markierung von `analysis_eligible` (V1: nur `rules == "chess"` & `bullet`/`blitz`/`rapid`)
-  - Historischer Vollimport + inkrementeller Sync-Command + `pytest`-Testsuite mit synthetischen/anonymisierten Fixtures (inkl. Edge Cases: Chess960, Daily-Clocks, Post-Increment-Clocks, gelöschte Gegner, 4-Feld-FEN, leeres Archiv, defektes PGN)
-- **Abnahmekriterien:**
-  - 100 % der 1'123 historischen Partien von `sajanthinio` idempotent importierbar (0 Duplikate bei wiederholtem Lauf)
-  - Zweiter Sync-Lauf nutzt `ETag`/`304` ohne unnötigen Datentransfer
-  - Alle `pytest`-Import- und Parser-Tests grün; Rohdaten unverändert in DB gespeichert
+  - [x] Python-3.12-Projektsetup (`pyproject.toml`, `requirements.lock`, `.venv`, `python-chess`, `httpx`, `sqlalchemy`, `alembic`, `pytest`, strukturierte Config & JSON-Logging)
+  - [x] SQLite-WAL-Datenbank mit Alembic-Migration `0001_phase1` (`players`, `rating_snapshots`, `games`, `moves`, `sync_state`, `import_runs`, `identity_conflicts`)
+  - [x] Sequenzieller Chess.com-API-Client (`User-Agent`, `gzip`, `If-None-Match` → `304`, Exponential Backoff + Jitter, `Retry-After`, sichere Redirect-Prüfung, leere Archive)
+  - [x] Fehlertoleranter PGN-Parser mit `python-chess`-Stellungsrekonstruktion, 4-/6-Feld-FEN-Normalisierung, Daily-vs-Live- & Post-Increment-Clocks, stabilen Fallback-Identitäten ohne stillschweigendes Mergen und V1-Ausschluss für `daily` & `chess960`
+  - [x] Historischer Vollimport, inkrementeller Sync mit konservativer Revalidierung historischer Archive & lokale CLI (`chesslab.cli`)
+  - [x] `pytest`-Testsuite (`21` Offline-Tests + `1` expliziter Live-API-Test) mit synthetischen Fixtures
+- **Verifizierte Abnahmekriterien (`2026-12-09`):**
+  - [x] 100 % der 29 Archive / 1'123 Partien / 70'365 Halbzüge von `sajanthinio` erfolgreich importiert (`0` Parse-Fehler, `0` Konflikte, `1'115` V1-analysefähig)
+  - [x] Zweiter Vollimport (`29/29` HTTP `304`, `0` Duplikate) und inkrementeller Sync (`1` HTTP `304`, `28` frisch übersprungen, `0` Duplikate) verifiziert
+  - [x] Alle `pytest`-Tests grün; Rohdaten unverändert persistiert; `gitleaks` sauber
 
 ---
 

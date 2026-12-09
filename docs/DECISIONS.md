@@ -67,7 +67,7 @@ Dieses Protokoll trennt strikt zwischen **bestätigten Fakten**, **getroffenen B
 - **Status:** Akzeptiert (Baseline; Parallelitätsgrad & Budgets empirisch in Phase 2/4 zu prüfen)
 - **Bestätigte Fakten:**
   - `official-stockfish/Stockfish` (`feb944e2`) ist bei `Threads > 1` (Lazy SMP) durch 4 Quellcode-Mechanismen nicht-deterministisch.
-  - Seit SF17 wurde `NormalizeToPawnValue` entfernt; die CP-Skala verschiebt sich zwischen SF-Major-Releases (`Ginzoh` mass ~1.3x CP-Inflation SF18→SF19), während `UCI_ShowWDL` die versionskalibrierten `(W, D, L)`-Wahrscheinlichkeiten direkt ausgibt.
+  - Seit SF17 wurde `NormalizeToPawnValue` entfernt; die CP-Skala verschiebt sich zwischen SF-Major-Releases (`Ginzoh` mass ~1.3x CP-Inflation SF18→SF19). Auch Stockfishs `UCI_ShowWDL`-Metrik ist versionsabhängig (kalibriert je SF-Version) und löst CP-Skalierungsunterschiede nicht automatisch vollständig — die empirische Bewertung beider Signale bleibt Gegenstand der Phase-4-Benchmarks.
 - **Entscheidung:**
   1. Prozesspool aus **N× Single-Thread-Stockfish-Prozessen (`Threads = 1`)** über UCI-Subprozesse (`python-chess`).
   2. `UCI_ShowWDL = true` standardmässig aktivieren.
@@ -94,3 +94,14 @@ Dieses Protokoll trennt strikt zwischen **bestätigten Fakten**, **getroffenen B
   2. Layer 2 speichert vorzeichenbehaftete Roh-Verluste (`raw_cp_loss`, `raw_expected_score_loss`) **unverändert** (negative Werte werden niemals stillschweigend auf `0` genullt, sondern über `is_negative_loss` sichtbar gehalten; `clamped_*` wird als abgeleitete Spalte daneben gespeichert).
   3. Objektive Engine-Bewertung, Engine-WDL, Expected Score und praktische menschliche Erfolgschancen werden konzeptionell und datenmodellseitig strikt getrennt.
   4. Die Wahl des finalen Bewertungsmodells (A–E) erfolgt **ausschliesslich** empirisch in Phase 4 anhand vorab definierter Benchmark-Abnahmekriterien ([research/BENCHMARK.md](../research/BENCHMARK.md)).
+
+---
+
+## ADR-009: Konservative ETag-Revalidierung, Transaktions-Atomarität & explizite Konfliktprotokollierung (Phase 1)
+- **Status:** Akzeptiert & implementiert (`0001_phase1`)
+- **Kontext:** Historische Chess.com-Monatsarchive können sich nachträglich ändern (z. B. neu berechnete `accuracies` oder anonymisierte Gegner-Handles); abgebrochene Imports oder lokale Datenlücken dürfen nicht durch HTTP `304` verdeckt werden; kollidierende UUID-/URL-/Fallback-Identitäten dürfen nicht stillschweigend zusammengeführt werden.
+- **Entscheidung:**
+  1. Pro Monatsarchiv werden alle Partien, Halbzüge und der zugehörige `sync_state.etag` in **derselben atomaren `BEGIN IMMEDIATE`-Transaktion** festgeschrieben.
+  2. Vor jedem `If-None-Match` wird die lokale Vollständigkeit (Partien + Halbzüge) geprüft.
+  3. Vergangene Monate werden konservativ per TTL (`24 h` für letzte 3 Monate, `7 d` für ältere Monate) per `If-None-Match` revalidiert, statt dauerhaft als unveränderlich zu gelten.
+  4. Identitätskonflikte werden in `identity_conflicts` protokolliert und übersprungen; fehlende UUID+URL nutzen einen zusammengesetzten Fallback-Schlüssel (`composite_fallback`), niemals einen blossen PGN-Hash.

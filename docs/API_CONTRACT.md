@@ -123,12 +123,15 @@ Nach Jahr:
 
 ## 4. Kritische Datenqualitäts- & Edge-Case-Befunde (Pflichtbehandlung in Phase 1)
 
-### 4.1 Schema-Drift bei `fen` / `[CurrentPosition]` (Rolling Rollout März–April 2025)
+### 4.1 Schema-Drift bei `fen` / `[CurrentPosition]` & reale Roh-FEN-Abweichungen
 - `878` Partien liefern eine **4-Feld-FEN** (ohne Halbzug-/Zugzähler), `245` Partien eine **6-Feld-FEN**.
 - **Exaktes Übergangsfenster bei Live-Partien:**
   - Erste Live-Partie mit 6-Feld-FEN: **`2025-03-25T22:44:53Z`** (`2025/03`: 18× 4-Feld, 5× 6-Feld).
   - Letzte Live-Partie mit 4-Feld-FEN: **`2025-04-07T21:38:34Z`** (`2025/04`: 21× 4-Feld, 45× 6-Feld).
   - Ab `2025/05`: 100 % 6-Feld-FEN; Daily-Partien waren bereits ab `2023/04` 6-Feld-FEN.
+- **Im Phase-1-Vollimport entdeckte Roh-FEN-Fehler (`13/1'123` EPD-Abweichungen bei 100 % identischer Brett- und Zugrechts-Rekonstruktion):**
+  - `12`× Pseudo-En-Passant-Zielfeld in Chess.com-Roh-FEN nach abschliessendem Bauern-Doppelschritt ohne legales En-Passant-Schlagrecht (vs. striktes `en_passant="legal"` = `-` in `python-chess`).
+  - `1`× **illegales Rochaderecht** in Chess.com-Roh-FEN (`4k1K1/pp3p2/8/8/7r/8/8/6q1 w k -`: reklamiert `k`-Rochade ohne schwarzen Turm auf `h8`!) — durch PGN-Rekonstruktion korrekt auf `-` bereinigt.
 - **Vertragliche Regel:** Reguläre Spielstellungen werden **stets aus dem PGN und der vollständigen Zughistorie rekonstruiert** (`python-chess`), niemals allein aus dem historischen `fen`-Feld! Das rohe `fen`-Feld wird unverändert archiviert und nur als Plausibilitätsabgleich (über die ersten 4 Felder / EPD) gegen die rekonstruierte Endstellung genutzt.
 
 ### 4.2 `[%clk]`-Zeitdaten: 100 % Abdeckung, aber gegensätzliche Semantik!
@@ -170,10 +173,12 @@ Nach Jahr:
 
 1. **Streng sequenziell:** Genau 1 laufender HTTP-Request gegen `api.chess.com`, Mindestabstand konfigurierbar (`CHESSCOM_MIN_REQUEST_INTERVAL_SECONDS = 0.2`).
 2. **Pflicht-Header:** Beschreibender `User-Agent` mit Kontaktangabe, `Accept-Encoding: gzip`, `If-None-Match: <stored_etag>`.
-3. **Inkrementelle Strategie:**
+3. **Inkrementelle Strategie & konservative Revalidierung historischer Archive:**
    - `/player/{user}` und `/player/{user}/stats` mit `If-None-Match` aktualisieren → bei `200` neuen `rating_snapshot` schreiben.
-   - `/player/{user}/games/archives` mit `If-None-Match` abrufen → nur neue oder geänderte Archive laden; historische, abgeschlossene Monate nach erfolgreichem Sync nur bei explizitem Re-Sync (z. B. um neu generierte `accuracies` nachzuziehen) erneut via `If-None-Match` prüfen; aktuellen Monat regelmässig mit `If-None-Match` prüfen.
-   - Leere Archive (`"games": []`, wie `2026/06`) werden als gültiger `completed`-Sync-Zustand gespeichert.
+   - `/player/{user}/games/archives` mit `If-None-Match` abrufen → neu entdeckte Archive werden sofort als unvollständige `sync_state`-Einträge registriert.
+   - **Keine Unveränderlichkeits-Annahme für Alt-Archive:** Da `accuracies` oder anonymisierte Gegner-Handles nachträglich erscheinen können, werden vergangene Monate konservativ per `If-None-Match` (`304` = 0 Wire-Bytes) revalidiert: aktueller Monat (und Vormonat in den ersten 7 Tagen eines neuen Monats) bei jedem Sync; letzte 3 Monate nach `24 h` (`CHESSCOM_RECENT_REVALIDATE_HOURS`); ältere Monate nach `7 Tagen` (`CHESSCOM_HISTORICAL_REVALIDATE_DAYS`).
+   - **Schutz gegen 304-Maskierung:** `If-None-Match` wird nur gesendet, wenn `sync_state.import_complete == true` **und** die lokale Anzahl gespeicherter Partien + Halbzüge vollständig ist. ETags werden erst nach vollständigem atomarem Commit des Archivs gespeichert.
+   - Leere Archive (`"games": []`, wie `2026/06`) werden als gültiger `import_complete = true`-Zustand gespeichert.
 4. **Fehlerbehandlung & Backoff:**
    - `304 Not Modified`: Erfolg, kein Re-Parse.
    - `429` / `5xx` / Netzwerk-Timeout: Exponentieller Backoff (`5 s`, `15 s`, `45 s`, `120 s` + Jitter; respektiert `Retry-After`, sofern vorhanden).

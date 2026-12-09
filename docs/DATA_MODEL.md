@@ -387,12 +387,27 @@ Persistenter Synchronisationsstatus pro Chess.com-Endpunkt/Monatsarchiv inkl. `E
 
 ## 4. Indizes & SQLite-WAL-Betriebsparameter
 
-- **Kern-Indizes (Alembic-Initialmigration):**
-  - `games(time_class, rules, analysis_eligible, ended_at_utc DESC)`
-  - `games(white_player_id, ended_at_utc DESC)` & `games(black_player_id, ended_at_utc DESC)`
+- **Kern-Indizes (Alembic-Initialmigration `0001_phase1`):**
+  - `players(external_uuid)`, `players(username_lower)`
+  - `rating_snapshots(player_id, time_class, captured_at_utc)`
+  - `games(external_uuid)`, `games(external_url)`, `games(archive_month)`
+  - `games(time_class, rules, analysis_eligible, ended_at_utc)`
+  - `games(white_player_id, ended_at_utc)` & `games(black_player_id, ended_at_utc)`
   - `moves(epd_before)` (für Benchmark-Overlap- & Eröffnungsabfragen)
-  - `evaluations(analysis_run_id, ply)`
-  - `classifications(model_version, classification)`
-  - `jobs(status, priority, run_after_utc)` & partieller Unique-Index `ux_jobs_active_idem ON jobs(idempotency_key) WHERE status IN ('queued', 'running')`
-  - `position_cache(engine_binary_sha256)`
-- **Verbindungs-PRAGMAs:** `journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`, `temp_store = MEMORY`.
+  - `import_runs(username)`
+- **Verbindungs-PRAGMAs:** `journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`, `temp_store = MEMORY`; schreibende Transaktionen explizit via `BEGIN IMMEDIATE`.
+
+---
+
+## 5. Umsetzungsstand & dokumentierte Schema-Abweichungen in Phase 1 (`0001_phase1`)
+
+In Phase 1 (`backend/chesslab/db/migrations/versions/0001_phase1_data_acquisition.py`) wurden ausschliesslich die für Data Acquisition benötigten Tabellen umgesetzt. Abweichungen und gezielte Ergänzungen gegenüber dem Phase-0-Entwurf:
+
+1. **Zurückgestellte Tabellen (ab Phase 2–7):** `analysis_runs`, `evaluations`, `position_cache`, `classifications`, `tactical_errors`, `training_puzzles`, `training_attempts` und `jobs` werden gezielt in den zugehörigen Folgephasen per Alembic-Folgemigrationen angelegt.
+2. **Zusätzliche Betriebs-/Audit-Tabellen in Phase 1:**
+   - `import_runs`: Persistente Protokollierung jedes Voll- oder Inkremental-Imports (Status `running`/`completed`/`failed`/`interrupted`, Archiv-, Spiel-, Zug-, Konflikt- und Fehlerzähler).
+   - `identity_conflicts`: Explizites Audit-Log für widersprüchliche UUID-/URL-/Fallback-Identitäten (verhindert stillschweigendes Zusammenführen).
+3. **Gezielte Datenqualitäts-Spalten ergänzt:**
+   - `games`: `termination_username_mismatch`, `pgn_timezone_raw`, `tournament_url`, `match_url`, `raw_fen_field_count`, `final_fen_epd_matches`, `accuracies_updated_at_utc`, `data_quality_flags_json`, `raw_json_sha256`, `metadata_updated_at_utc`; `identity_source` nutzt `composite_fallback` (statt bare `pgn_hash`), da ein PGN-Hash allein keine global sichere Identität darstellt.
+   - `moves`: `is_castling`, `is_en_passant`, `promotion_piece` und `data_quality_status` (`ok` | `post_increment` | `daily_elapsed` | `missing_clock` | `invalid_clock` | `anomalous_clock` | `no_time_control`).
+   - `sync_state`: `is_finalized_month` wurde durch `import_complete` und `last_revalidated_at_utc` ersetzt, da historische Monatsarchive nicht als unveränderlich behandelt werden, sondern konservativ per ETag revalidiert und auf lokale Vollständigkeit geprüft werden.

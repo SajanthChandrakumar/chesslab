@@ -43,7 +43,7 @@ Seit SF17 existiert kein statisches `NormalizeToPawnValue` mehr. Stattdessen ska
 ### Modell C: Expected Score (Lichess Win% *oder* Stockfish WDL) + Chess.com-inspirierte Schwellenwerte & Guards
 Zwei klar definierte Untervarianten für den Phase-4-Benchmark:
 - **Modell C1 (Logistische Win%-Basis):** Lichess-Sigmoid (`0.00368208`) → Expected Points Loss $\Delta E \in [0, 100]$ Prozentpunkte.
-- **Modell C2 (Stockfish-WDL-Basis):** Natives $E_{\text{WDL}} = \frac{W + 0.5 \cdot D}{1000} \cdot 100$ aus `UCI_ShowWDL = true` (unabhängig von SF-CP-Skalendrift!).
+- **Modell C2 (Stockfish-WDL-Basis):** Natives $E_{\text{WDL}} = \frac{W + 0.5 \cdot D}{1000} \cdot 100$ aus `UCI_ShowWDL = true` *(Hinweis: auch die Stockfish-WDL-Metrik ist versionsabhängig kalibriert und löst CP-Skalierungsunterschiede zwischen Versionen nicht automatisch vollständig; ein empirischer Vergleich gegen C1 erfolgt erst in Phase 4!)*.
 - **Basis-Schwellenwerte (Chess.com-Referenz, [support.chess.com](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc)):**
   - `best`: Top-Engine-Zug (oder $\Delta E = 0$)
   - `excellent`: $0 < \Delta E \le 2$ Prozentpunkte
@@ -55,7 +55,7 @@ Zwei klar definierte Untervarianten für den Phase-4-Benchmark:
   - Explizite Matt-Übergangsregeln (nicht nur Sigmoid-Differenz)
   - Guard gegen Wegwerfen grosser Vorteile in Sättigungszonen (z. B. `raw_cp_loss >= 300` bei noch gewonnenem Brett)
   - Guard gegen Hineinlaufen in kurzes Matt aus schlechter Stellung (`allowsMate`-Floor)
-- **Stärken:** Verbindet transparente, nachvollziehbare Mathematik mit intuitiven 6-Stufen- + Sonderkategorien; C2 eliminiert Versionsdrift zwischen Stockfish-Releases.
+- **Stärken:** Verbindet transparente, nachvollziehbare Mathematik mit intuitiven 6-Stufen- + Sonderkategorien; C2 nutzt direkt Stockfishs WDL-Ausgabe als zusätzliches Benchmark-Signal neben CP.
 - **Offene Frage (in Phase 4 zu messen):** Wie verhalten sich C1 vs. C2 bei 400–1200 Elo gegen das tiefe Validation-Oracle und die Chess.com-Referenz?
 
 ### Modell D: Open-Source-Referenzmodelle (als Benchmark-Vergleichskandidaten)

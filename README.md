@@ -26,9 +26,9 @@ Das langfristige Erfolgskriterium ist nicht die Anzahl implementierter Features,
 
 ## Projektstatus
 
-- **Aktuelle Phase:** **Phase 0 – Research & Specification (abgeschlossen, bereit für Abnahme)**
-- **Nächste Phase:** Phase 1 – Data Acquisition (startet erst nach expliziter Freigabe)
-- **Umgebung:** Lokale Entwicklung auf macOS arm64 (Apple M5, 10 Kerne, 24 GB RAM, Ziel-Runtime **Python 3.12**); späteres Self-Hosting auf bestehendem Proxmox-Homeserver (Hardware-Audit vor Phase 2, Deployment-Spezifikation vor Phase 6).
+- **Aktuelle Phase:** **Phase 1 – Data Acquisition (abgeschlossen, empirisch abgenommen)**
+- **Nächste Phase:** Phase 2 – Stockfish Analysis Core (startet erst nach expliziter Freigabe, lokaler Stockfish-Installation und Proxmox-Hardware-Audit)
+- **Umgebung:** Lokale Entwicklung auf macOS arm64 (Apple M5, 10 Kerne, 24 GB RAM, Ziel-Runtime **Python 3.12.13** in `.venv`); späteres Self-Hosting auf bestehendem Proxmox-Homeserver.
 
 ### Ziel-Tech-Stack (Baseline)
 - **Backend & Analyse:** Python 3.12, `python-chess`, Stockfish (externer UCI-Subprozess), `httpx`, FastAPI, SQLite (WAL), SQLAlchemy, Alembic
@@ -71,12 +71,36 @@ chesslab/
 
 ---
 
-## Reproduzierbare Phase-0-Verifikation
-
-Das API-Verifikationsskript prüft alle 29 Monatsarchive von `sajanthinio` streng sequenziell (ohne Rate Limits zu provozieren und ohne Rohdaten im Repository abzulegen):
+## Lokale CLI & Tests (Phase 1)
 
 ```bash
-python3.12 research/scripts/verify_chesscom_api.py --pretty
+# 1. Datenbank (SQLite WAL) initialisieren / migrieren (Alembic)
+.venv/bin/python -m chesslab.cli db-init
+
+# 2. Spielerprofil & Rating-Snapshot abrufen
+.venv/bin/python -m chesslab.cli fetch-profile --username sajanthinio
+
+# 3. Vollständigen historischen Import ausführen
+.venv/bin/python -m chesslab.cli import-full --username sajanthinio
+
+# 4. Inkrementellen Sync mit konservativer Revalidierung ausführen
+.venv/bin/python -m chesslab.cli sync --username sajanthinio
+
+# 5. Importstatus & Datenqualitätsbericht anzeigen
+.venv/bin/python -m chesslab.cli status
+.venv/bin/python -m chesslab.cli quality-report
+
+# 6. Automatisierte Tests (standardmässig offline; Live-API-Test explizit opt-in)
+.venv/bin/pytest -v
+.venv/bin/pytest -m live_api -v
+```
+
+### Reproduzierbare Phase-0-API-Verifikation
+
+Das eigenständige Phase-0-Auditskript prüft alle Monatsarchive von `sajanthinio` streng sequenziell (ohne Rohdaten im Repository abzulegen):
+
+```bash
+/opt/homebrew/bin/python3.12 research/scripts/verify_chesscom_api.py --pretty
 ```
 
 ---

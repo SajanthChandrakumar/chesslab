@@ -6,11 +6,8 @@ Dieses Dokument trennt strikt zwischen **echten Blockern** (nach Zielphase), **o
 
 ## 1. Echte Blocker (nach Phase)
 
-### 1.1 Blocker für Phase 1 (Data Acquisition)
-- **Keine echten technischen Blocker vorhanden.**
-  - Alle 5 offiziellen Chess.com-Endpunkte, alle 29 Archive von `sajanthinio` (1'123 Partien), HTTP-Header (`ETag`/`304`/`gzip`) und das Datenmodell sind verifiziert.
-  - Offene Bewertungsmodelle und Proxmox-Hardwaredaten blockieren Phase 1 ausdrücklich **nicht**.
-- *Voraussetzung zum Start von Phase 1:* Anlage einer lokalen Python-3.12-Virtualenv (`.venv`) mit `httpx`, `sqlalchemy`, `alembic`, `python-chess`, `fastapi`, `pytest`.
+### 1.1 Blocker für Phase 1 (Data Acquisition) *(Phase 1 abgeschlossen)*
+- **Erledigt:** Alle 5 offiziellen Endpunkte, alle 29 Archive von `sajanthinio` (`1'123` Partien / `70'365` Halbzüge), Python-3.12-`.venv`, Alembic-Migration `0001_phase1`, sequenzieller Sync mit `ETag`/`304`, PGN-Rekonstruktion und `pytest`-Suite sind umgesetzt und abgenommen.
 
 ### 1.2 Blocker für Phase 2 (Stockfish Analysis Core)
 - **B-2.1 Lokale Stockfish-Installation (macOS arm64):** `stockfish` ist aktuell lokal noch nicht installiert (`which stockfish` → nicht gefunden). Benötigt für Phase-2-Integrationstests und lokale Suchbudget-Messungen.
