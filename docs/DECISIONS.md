@@ -1,0 +1,96 @@
+# ChessLab – Architektur-Entscheidungsprotokoll (ADRs)
+
+Dieses Protokoll trennt strikt zwischen **bestätigten Fakten**, **getroffenen Baseline-Entscheidungen** und **expliziten Revisionsbedingungen**. Jede Baseline-Entscheidung bleibt empirisch überprüfbar.
+
+---
+
+## ADR-001: Modularer Monolith mit SQLite (WAL) und DB-basiertem Job Worker
+- **Status:** Akzeptiert (Baseline)
+- **Kontext:** ChessLab ist eine selbst gehostete Einzelnutzer-Plattform auf einem Proxmox-Homeserver. Betriebsaufwand und Fehlerquellen sollen minimal bleiben, während Langläufer (Sync, Stockfish-Analyse) zuverlässig und absturzsicher persistiert werden müssen.
+- **Entscheidung:** Modularer Python-Monolith (FastAPI + SQLAlchemy + Alembic + SQLite WAL + persistenter DB-Job-Worker in `jobs`). **Kein** Kubernetes, **kein** Redis, **keine** Microservices.
+- **Konsequenzen:** Sehr geringer RAM-/Betriebs-Overhead; erfordert strikte Disziplin bei SQLite-Schreibtransaktionen (`BEGIN IMMEDIATE`, `busy_timeout = 5000`, keine offenen Transaktionen während HTTP/Stockfish-Calls).
+- **Revisionsbedingung:** Wechsel auf PostgreSQL nur, falls nachweislich unlösbare Schreibkonflikte trotz kurzer Batch-Transaktionen auftreten.
+
+---
+
+## ADR-002: Lizenz- & Clean-Room-Strategie
+- **Status:** Akzeptiert
+- **Bestätigte Fakten:**
+  - `niklasf/python-chess` steht unter **`GPL-3.0-or-later`**.
+  - `official-stockfish/Stockfish` steht unter **`GPL-3.0-or-later`** (Nutzung als externer UCI-Subprozess).
+  - `TxClaudes/chess`, `Ginzoh/chess-review` und `cooperbuilds/chess-game-analyzer` haben **keine Lizenz** (All Rights Reserved).
+  - `lichess-org/lila` und `GuillaumeSD/Chesskit` stehen unter **`AGPL-3.0`**.
+  - `StephanAkkerman/chess-game-analyzer` und `DanielTomaro13/ChessAnalysis` (Code ohne SF10-Binary) stehen unter **`MIT`**.
+  - `T-Julsgaard/Chess-Review` (Code ohne kommerzielle Audio-MP3s) und `henrikamnas/chess-analyzer` stehen unter **`GPL-3.0`**.
+  - Chess.com API Policy schützt Chess.com-Markenassets (Farbpaletten, Figuren, Sounds, Glyphs).
+- **Entscheidung:**
+  1. ChessLab bleibt vorerst ein **privates, selbst gehostetes Projekt** ohne öffentlichen Release und ohne finale öffentliche Lizenz.
+  2. Eine spätere **GPL-3.0-kompatible** Veröffentlichung wird bewusst offengehalten.
+  3. **Absolutes Kopierverbot** für unlizenzierte und AGPL-3.0-Repositories; nur konzeptionelle Inspiration und Clean-Room-Implementierung.
+  4. Jede Übernahme zulässiger MIT-/GPL-3.0-/CC0-Bestandteile wird mit exakter Quelle, Lizenz und Commit-SHA dokumentiert.
+  5. Ausschliesslich eigene oder frei lizenzierte UI-Assets (keine Chess.com-Glyphs/Sounds).
+
+---
+
+## ADR-003: Python 3.12 als initiale Ziel-Runtime
+- **Status:** Akzeptiert
+- **Bestätigte Fakten:** Lokal auf dem Entwicklungs-Mac ist `python3` auf eine Vorabversion (`3.14.0a7`) verlinkt, während `/opt/homebrew/bin/python3.12` (`3.12.13`) und `python3.13` stabil installiert sind.
+- **Entscheidung:** Pinning auf **Python 3.12** als initiale Zielversion für lokale Entwicklung, CI und Docker-Images, um volle Wheel-Kompatibilität für FastAPI, SQLAlchemy, Alembic, `httpx` und `python-chess` sicherzustellen.
+
+---
+
+## ADR-004: Kanonische Chess.com-Ingestion via JSON `/games/YYYY/MM` & PGN-Stellungsrekonstruktion
+- **Status:** Akzeptiert (empirisch verifiziert am `2026-12-09`)
+- **Bestätigte Fakten (aus 29 Archiven / 1'123 Partien von `sajanthinio`):**
+  - `/games/YYYY/MM/pgn` ist rückwärts sortiert, unkomprimiert (`gzip` fehlt) und verliert `uuid`, `accuracies`, `rated`, `tcn`, `time_class`, `rules`, `end_time`, `start_time`.
+  - `If-None-Match` (`ETag`) liefert `304 Not Modified` (6/6), während `If-Modified-Since` wegen nicht-standardkonformem `Last-Modified` stets `200` liefert (6/6).
+  - Historische Live-`fen`-Felder weisen eine Schema-Drift von 4-Feld- auf 6-Feld-FENs zwischen `2025-03-25` und `2025-04-07` auf; Stockfish 19 terminiert bei ungültigen FENs hart (`std::exit(1)`).
+  - `[%clk]` bedeutet bei Daily **verbrauchte Zeit**, bei Live **verbleibende Restzeit (post-increment)**.
+  - Gelöschte Gegner (`x-...`) führen zu falschen Benutzernamen in `[Termination]`.
+- **Entscheidung:**
+  1. Kanonische Datenquelle ist `/games/{YYYY}/{MM}` (JSON) mit `Accept-Encoding: gzip` und `If-None-Match` (`ETag`).
+  2. Reguläre Brettstellungen werden **stets** aus `initial_setup` und den PGN-Zügen rekonstruiert (`python-chess`), nicht allein aus dem `fen`-Feld.
+  3. Resultate und Spielidentitäten stammen primär aus strukturierten JSON-Feldern (`uuid`, `white.result`, `black.result`) mit deterministischer Fallback-Kette (`uuid` → `url` → `pgn_hash`).
+  4. `raw_json` und `raw_pgn` werden unverändert gespeichert.
+
+---
+
+## ADR-005: Scope-Beschränkung der Analysis Engine V1
+- **Status:** Akzeptiert
+- **Bestätigte Fakten:** Der Account `sajanthinio` enthält `1'123` Partien: `1'116` Live-Partien (`547` Blitz, `355` Bullet, `214` Rapid — davon `1` `chess960`-Partie und `1'115` Standard-Schach-Live-Partien) sowie `7` Daily-Partien.
+- **Entscheidung:** Die Analysis Engine V1 analysiert **ausschliesslich abgeschlossene Standard-Schachpartien (`rules == "chess"`) in `bullet`, `blitz` und `rapid`** (`analysis_eligible = 1`). `daily`-Partien und Varianten (wie `chess960`) werden vollständig importiert, aber mit `analysis_eligible = 0` und explizitem `ineligible_reason` markiert.
+- **Revisionsbedingung:** Erweiterung auf `daily` oder `chess960` erst nach dedizierter Clock-Semantik bzw. `UCI_Chess960`-Validierung in einer späteren Version.
+
+---
+
+## ADR-006: Single-Thread-Stockfish-Prozesspool, `UCI_ShowWDL` & Engine-/NNUE-Pinning
+- **Status:** Akzeptiert (Baseline; Parallelitätsgrad & Budgets empirisch in Phase 2/4 zu prüfen)
+- **Bestätigte Fakten:**
+  - `official-stockfish/Stockfish` (`feb944e2`) ist bei `Threads > 1` (Lazy SMP) durch 4 Quellcode-Mechanismen nicht-deterministisch.
+  - Seit SF17 wurde `NormalizeToPawnValue` entfernt; die CP-Skala verschiebt sich zwischen SF-Major-Releases (`Ginzoh` mass ~1.3x CP-Inflation SF18→SF19), während `UCI_ShowWDL` die versionskalibrierten `(W, D, L)`-Wahrscheinlichkeiten direkt ausgibt.
+- **Entscheidung:**
+  1. Prozesspool aus **N× Single-Thread-Stockfish-Prozessen (`Threads = 1`)** über UCI-Subprozesse (`python-chess`).
+  2. `UCI_ShowWDL = true` standardmässig aktivieren.
+  3. Vollständige Engine-Reproduzierbarkeitsmetadaten in `analysis_runs` und `position_cache` speichern (`engine_binary_sha256`, `nnue_sha256`, `platform_arch`, `hash_mb`, `threads`, `node_budget`, `movetime_cap_ms`, `stop_reason`).
+  4. Suchsteuerung über `go nodes N` mit Sicherheits-`movetime`-Cap (`stop_reason = 'movetime_cap'` explizit markiert; keine Deterministik-Behauptung ohne bestandene Tests).
+
+---
+
+## ADR-007: Paired Root Evaluation, Cold-TT & vollständige Partiehistorie
+- **Status:** Akzeptiert (Baseline; Performance-Trade-off in Phase 2/4 empirisch zu prüfen)
+- **Kontext:** Die isolierte Bewertung `eval(pos_before)` vs. `-eval(pos_after)` erzeugt 1-Ply-Horizontversatz und Phantom-Genauigkeitsschwankungen; statische `position fen`-Aufrufe machen Stockfish blind für dreifache Stellungswiederholung.
+- **Entscheidung:**
+  1. Jede Engine-Suche erhält die **vollständige Zughistorie** (`position startpos/fen ... moves ...`).
+  2. Bei nicht-besten (und kritischen) Zügen wird der tatsächlich gespielte Zug über **`searchmoves <played>` aus derselben Ausgangsstellung** unter gleichem Knotenbudget wie der beste Zug geprüft (**Paired Root Evaluation**, konzeptionell inspiriert durch `T-Julsgaard/Chess-Review`).
+  3. Für reproduzierbare Paired-Root- und Validation-Läufe gilt definierte **Cold-TT-Semantik** (`ucinewgame` + `isready`; Notwendigkeit von zusätzlichem `Clear Hash` wird in Phase 2 empirisch gemessen).
+  4. Terminalstellungen werden vor Stockfish abgefangen; `lowerbound`/`upperbound`-Zeilen verworfen.
+
+---
+
+## ADR-008: Unverfälschte Roh-Evaluation-Deltas & 4-Ebenen-Trennung der Bewertung
+- **Status:** Akzeptiert
+- **Entscheidung:**
+  1. Layer 1 speichert unveränderte Engine-Rohwerte (`score_cp`, `score_mate`, `wdl_win/draw/loss`).
+  2. Layer 2 speichert vorzeichenbehaftete Roh-Verluste (`raw_cp_loss`, `raw_expected_score_loss`) **unverändert** (negative Werte werden niemals stillschweigend auf `0` genullt, sondern über `is_negative_loss` sichtbar gehalten; `clamped_*` wird als abgeleitete Spalte daneben gespeichert).
+  3. Objektive Engine-Bewertung, Engine-WDL, Expected Score und praktische menschliche Erfolgschancen werden konzeptionell und datenmodellseitig strikt getrennt.
+  4. Die Wahl des finalen Bewertungsmodells (A–E) erfolgt **ausschliesslich** empirisch in Phase 4 anhand vorab definierter Benchmark-Abnahmekriterien ([research/BENCHMARK.md](../research/BENCHMARK.md)).

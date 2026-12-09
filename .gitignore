@@ -1,0 +1,67 @@
+# Secrets & local environment overrides (allow versioned example)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Personal raw data, databases, exports & local PGNs
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.pgn
+!tests/fixtures/**/*.pgn
+!benchmarks/fixtures/**/*.pgn
+
+# Engines, NNUE nets & endgame tablebases (large binaries / third-party assets)
+*.nnue
+*.rtbw
+*.rtbz
+*.bin
+bin/
+engines/
+stockfish*
+
+# Reference repositories & scratch artifacts (never commit third-party repos)
+reference_repos/
+references/
+tmp/
+scratch/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Frontend / Node
+node_modules/
+frontend/dist/
+frontend/build/
+.vite/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

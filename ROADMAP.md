@@ -1,0 +1,135 @@
+# ChessLab – Entwicklungsroadmap
+
+Die Entwicklung erfolgt strikt phasenweise mit messbaren Abnahmekriterien (GO/NO-GO-Gates). Offene Bewertungsmodelle oder spätere Hardware-Optimierungen blockieren frühere Phasen nicht, sofern die jeweiligen Schnittstellen und Datenmodelle sauber entkoppelt sind.
+
+---
+
+## Phase 0 – Research & Specification *(Status: Abgeschlossen)*
+
+**Ziel:** Belastbare Faktenbasis, validierter API-Vertrag, Quellcode-/Lizenzaudit, Architektur, Datenmodell und Benchmark-Methodik vor der ersten Zeile Produktionscode.
+
+- **Liefergegenstände:**
+  - [x] Workspace- & lokale Toolchain-Inspektion
+  - [x] Vollständige Live-Verifikation aller 5 offiziellen Chess.com-API-Endpunkte über alle 29 Monatsarchive von `sajanthinio` (1'123 Partien) inkl. HTTP-Header (`ETag`, `Last-Modified`, `Cache-Control`, `304`, `gzip`) via [research/scripts/verify_chesscom_api.py](research/scripts/verify_chesscom_api.py)
+  - [x] Quellcode- und Lizenzaudit aller 10 Referenzprojekte (inkl. voller Commit-SHAs, Quelldateien, Funktionen) sowie aller 5 offiziellen Dokumentationen ([research/REFERENCES.md](research/REFERENCES.md))
+  - [x] Vergleich der mathematischen Bewertungsmodelle A–E ([research/EVALUATION.md](research/EVALUATION.md))
+  - [x] Benchmark- und Validierungsspezifikation ([research/BENCHMARK.md](research/BENCHMARK.md))
+  - [x] Vollständige Projektdokumentation (`README.md`, `AGENTS.md`, `ROADMAP.md`, `docs/*`, `research/*`)
+  - [x] Verifizierte `.gitignore`, `.env.example` und Verzeichnisstruktur
+  - [x] Lokaler Initial-Commit auf `main` nach Secret- & Datenschutzprüfung
+- **Abnahmekriterium für Phase 1 (GO/NO-GO):** API-Vertrag empirisch verifiziert, Datenmodell inkl. Fallback-Identitäten und Rohdatentrennung spezifiziert, offene Fragen klar von echten Phase-1-Blockern getrennt.
+
+---
+
+## Phase 1 – Data Acquisition
+
+**Ziel:** Vollständiger, idempotenter, fehlertoleranter Import aller abgeschlossenen Partien von `sajanthinio` in SQLite (WAL) inkl. inkrementeller Synchronisation.
+
+- **Liefergegenstände:**
+  - Python-3.12-Projektsetup (`pyproject.toml`, `pytest`, `ruff`, `alembic`, `sqlalchemy`, `httpx`, `python-chess`)
+  - SQLite-WAL-Datenbank mit Alembic-Migrationen für Kernentitäten (`players`, `rating_snapshots`, `games`, `moves`, `sync_state`, `jobs`)
+  - Sequenzieller Chess.com-API-Client (`User-Agent`, `gzip`, `If-None-Match` → `304`, Backoff, Toleranz für leere Archive wie `2026/06`)
+  - Fehlertoleranter PGN-Parser mit Stellungsrekonstruktion aus Zughistorie, Normalisierung (4→6-Feld-FEN), Daily-vs-Live-`[%clk]`-Trennung, Fallback-Identitäten und expliziter Markierung von `analysis_eligible` (V1: nur `rules == "chess"` & `bullet`/`blitz`/`rapid`)
+  - Historischer Vollimport + inkrementeller Sync-Command + `pytest`-Testsuite mit synthetischen/anonymisierten Fixtures (inkl. Edge Cases: Chess960, Daily-Clocks, Post-Increment-Clocks, gelöschte Gegner, 4-Feld-FEN, leeres Archiv, defektes PGN)
+- **Abnahmekriterien:**
+  - 100 % der 1'123 historischen Partien von `sajanthinio` idempotent importierbar (0 Duplikate bei wiederholtem Lauf)
+  - Zweiter Sync-Lauf nutzt `ETag`/`304` ohne unnötigen Datentransfer
+  - Alle `pytest`-Import- und Parser-Tests grün; Rohdaten unverändert in DB gespeichert
+
+---
+
+## Phase 2 – Stockfish Analysis Core
+
+**Voraussetzung (Pre-Phase-2-Gate):**
+- Lokale Stockfish-Installation (macOS) **und** Hardware-Audit des Proxmox-Homeservers (CPU-Modell, ISA/AVX2/BMI2, Kerne, RAM, Disk) zur Kalibrierung der Worker-Anzahl und Hash-Grösse.
+
+**Ziel:** Reproduzierbare, absturzsichere Layer-1-Engine-Pipeline mit persistentem DB-Job-Worker.
+
+- **Liefergegenstände:**
+  - Stockfish-UCI-Wrapper (`python-chess`, `Threads=1`, `UCI_ShowWDL=true`, `go nodes N` + `movetime`-Sicherheitskappe, `lowerbound`/`upperbound`-Filter, Terminal-Kurzschluss)
+  - Prozesspool mit N Single-Thread-Stockfish-Prozessen und vollständigem Engine-Fingerprinting (Binary-SHA256, NNUE-SHA256, Version, Plattform, Hash, Stop-Reason)
+  - Paired Root Evaluation (`root` + `searchmoves <played>`) mit definierter Cold-TT-Semantik und Übergabe der vollständigen Zughistorie
+  - Adaptive Suchstrategie (Quick/Standard/Deep/Validation-Profile, selektives MultiPV=2, optional Pass-2 Mate Hunt)
+  - Versions- und wiederholungsbewusster `position_cache`
+  - Persistenter DB-Job-Worker mit Lease/Heartbeat, Absturz-Recovery, Retry-Backoff und Idempotenz
+- **Abnahmekriterien:**
+  - Nachgewiesene Reproduzierbarkeit unter Cold-TT-Bedingungen (`stop_reason == nodes_limit`) in automatisierten Tests
+  - Time-capped Analysen (`stop_reason == movetime_cap`) explizit markiert
+  - Absturz- und Restart-Recovery-Tests für Engine-Kill und Worker-Neustart grün
+
+---
+
+## Phase 3 – Classification & Accuracy
+
+**Ziel:** Entkoppelte Layer-2-Engine (Move Quality) und erste deterministische Layer-3-Taktikdetektoren auf gespeicherten Layer-1-Daten.
+
+- **Liefergegenstände:**
+  - Implementierung der Bewertungsmodelle A, B, C und ausgewählter Referenzvarianten (D) rein auf gespeicherten `evaluations` (ohne erneuten Stockfish-Lauf)
+  - Unveränderte Speicherung roher Deltas (inkl. negativer Verluste) sowie transparenter abgeleiteter Klassifizierungen (`best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`, `brilliant`, `great`, `book`, `miss`, `forced`, `uncertain`)
+  - CC0-Eröffnungsbuch (`lichess-org/chess-openings`, 4-Feld-EPD, transpositionssicher) mit Book-Blunder-Gate
+  - Board-verifizierte Taktikdetektoren (hängende Figuren/SEE, Gabel, Fesselung, Spiess, Doppelangriff, verpasstes Matt, Grundreihenschwäche, übersehene Drohung)
+  - Automatisierte Legalitätsprüfung aller erzeugten Varianten
+- **Abnahmekriterien:**
+  - Re-Klassifizierung gespeicherter Spiele unter neuem `model_version` ohne Stockfish-Aufruf möglich
+  - 100 % der Matt-, Terminal-, Book-Gate- und Negative-Loss-Regressionstests grün
+  - 100 % Legalitätsquote bei allen generierten Varianten und Erklärungen
+
+---
+
+## Phase 4 – Benchmark & Validation
+
+**Ziel:** Empirische Auswahl und Kalibrierung des produktiven Bewertungsmodells (Modell E) und der Suchbudgets anhand strikt getrennter Daten.
+
+- **Liefergegenstände:**
+  - Aufbau des strikt auf Partieebene getrennten Kalibrierungs- und Hold-out-Testsets (inkl. EPD-Overlap-Kontrolle) aus `sajanthinio`-Partien plus unabhängigem tiefem Validation-Oracle (10M+ Nodes), Taktik-Testsuite und Matt-/Endspiel-Fixtures
+  - Empirische Evaluierung aller 9 Benchmark-Metriken (Blunder Precision/Recall, Classification Agreement, Accuracy MAE gegen Chess.com *und* gegen Validation-Oracle, Tactical Precision, Analysis Stability, Runtime, CPU/RAM)
+  - Empirische Prüfung der Suchbudget-Hypothesen (`100k` / `500k` / `2M` / `10M+` Nodes)
+  - Verbindliche Modellentscheidung dokumentiert als ADR in [docs/DECISIONS.md](docs/DECISIONS.md)
+- **Abnahmekriterien:**
+  - Vorab definierte Akzeptanzschwellen aus [research/BENCHMARK.md](research/BENCHMARK.md) auf dem **Hold-out-Testset** erfüllt
+  - Keine Data Leakage zwischen Kalibrierung und Test
+
+---
+
+## Phase 5 – Game Review
+
+**Ziel:** Verständliche, schnelle, selbst gehostete Game-Review-Oberfläche (React + TypeScript + FastAPI).
+
+- **Liefergegenstände:**
+  - FastAPI-REST-Endpunkte für Partieliste, Spielanalyse, Zugdetails, Filter und Analyse-Job-Steuerung
+  - Interaktives Schachbrett (eigene bzw. frei lizenzierte Assets — keine Chess.com-Markenassets), Evaluation Bar, Bewertungsverlauf, Zugliste, Varianten-Explorer, belegbare Fehlererklärungen und Zeitmanagement-Ansicht
+- **Abnahmekriterien:**
+  - End-to-End-Review einer realen `sajanthinio`-Partie ohne externe Dienste
+  - Konsistente Weiss-/Schwarz-Perspektive über Brett, Balken, Graph und Erklärungstext
+
+---
+
+## Phase 6 – Proxmox Deployment
+
+**Voraussetzung:** Dokumentierte Proxmox-Hardware-Spezifikation und abgeschlossene Ressourcen-Messung aus Phase 4.
+
+**Ziel:** Stabiler, automatisierter Dauerbetrieb auf dem eigenen Proxmox-Homeserver.
+
+- **Liefergegenstände:**
+  - Docker Compose (`api`, `worker`, `frontend`/Reverse-Proxy) mit strikten CPU-/RAM-Limits
+  - Automatischer periodischer Sync + Analyse-Job-Pipeline für neue abgeschlossene Partien
+  - Automatisiertes WAL-sicheres SQLite-Backup (`VACUUM INTO` / `.backup`) inkl. getestetem Restore-Verfahren
+  - Healthchecks, strukturiertes Logging, Monitoring und sicherer Zugriff (LAN / VPN / Reverse-Proxy)
+- **Abnahmekriterien:**
+  - Erfolgreicher Backup-&-Restore-Drill ohne Datenverlust
+  - 7 Tage stabiler automatischer Sync- und Analysebetrieb im Ressourcenlimit
+
+---
+
+## Phase 7 – Personal Improvement
+
+**Ziel:** Messbare Verbesserung von `sajanthinio` in Richtung 1000 Elo in Bullet, Blitz und Rapid.
+
+- **Liefergegenstände:**
+  - Auswertung wiederkehrender persönlicher Fehlermuster (gefiltert nach entschiedenen vs. unentschiedenen Stellungen, Zeitdruck, Spielphase, Eröffnung und Spielsession)
+  - Automatische Generierung persönlicher Trainingsaufgaben aus eigenen Fehlern & verpassten Chancen
+  - Spaced-Repetition-Trainingsmodus (mit Live-Verifikation alternativer Züge)
+  - Empirische Untersuchung der 5 persönlichen Forschungsfragen (u. a. Blitz-Drop 858 → 471, Modus-Unterschiede, Zeitdruck/Session-Einfluss, erwarteter Punktverlust je Fehlertyp, Wirksamkeitsmessung der Trainingsmassnahmen)
+- **Abnahmekriterien:**
+  - Nachvollziehbare Kohorten-/Verlaufsmetrik der Fehlerrate vor und nach gezieltem Training
+  - Reproduzierbare Beantwortung der persönlichen Forschungsfragen auf realen Analysedaten
