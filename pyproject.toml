@@ -33,5 +33,6 @@ testpaths = ["tests"]
 pythonpath = ["backend", "."]
 markers = [
     "live_api: tests that make real network requests to api.chess.com (excluded by default)",
+    "stockfish: integration tests requiring a real Stockfish binary (excluded by default)",
 ]
-addopts = "-m 'not live_api'"
+addopts = "-m 'not live_api and not stockfish'"

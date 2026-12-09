@@ -9,9 +9,9 @@ Dieses Dokument trennt strikt zwischen **echten Blockern** (nach Zielphase), **o
 ### 1.1 Blocker für Phase 1 (Data Acquisition) *(Phase 1 abgeschlossen)*
 - **Erledigt:** Alle 5 offiziellen Endpunkte, alle 29 Archive von `sajanthinio` (`1'123` Partien / `70'365` Halbzüge), Python-3.12-`.venv`, Alembic-Migration `0001_phase1`, sequenzieller Sync mit `ETag`/`304`, PGN-Rekonstruktion und `pytest`-Suite sind umgesetzt und abgenommen.
 
-### 1.2 Blocker für Phase 2 (Stockfish Analysis Core)
-- **B-2.1 Lokale Stockfish-Installation (macOS arm64):** `stockfish` ist aktuell lokal noch nicht installiert (`which stockfish` → nicht gefunden). Benötigt für Phase-2-Integrationstests und lokale Suchbudget-Messungen.
-- **B-2.2 Proxmox-Hardware-Audit:** Die tatsächlichen Hardware-Ressourcen der geplanten Proxmox-VM/LXC (CPU-Modell, physische/logische Kerne, x86-64 ISA `avx2`/`bmi2`/`sse41` vs. ARM, verfügbarer RAM, SSD/NVMe-I/O) sind noch nicht vermessen. Erforderlich vor finaler Festlegung der Worker-Zahl, Hash-Grösse und realistischer Durchsatz-Erwartungen.
+### 1.2 Blocker für Phase 2 (Stockfish Analysis Core) *(Phase 2 lokal abgeschlossen)*
+- **Erledigt (B-2.1):** Offizielle stabile **Stockfish 19** lokal auf Apple M5 installiert (`/opt/homebrew/bin/stockfish`, SHA-256 `4f75fb47...`), UCI-Abstraktion, Paired Root, Cache, Worker-Pool, Tests und Benchmark erfolgreich umgesetzt.
+- **Weiterhin offen vor Produktivbetrieb (B-2.2 Proxmox-Hardware-Audit):** Die tatsächlichen Hardware-Ressourcen der geplanten Proxmox-VM/LXC (CPU-Modell, ISA `avx2`/`bmi2`, Kerne, RAM, `stockfish bench`) sind noch zu vermessen — kein Blocker für Phase 3 (lokale Klassifizierung auf gespeicherten Layer-1-Daten), aber Pflicht vor Phase 6!
 
 ### 1.3 Blocker für Phase 4 (Benchmark & Validation)
 - **B-4.1 Begrenzte Chess.com-`accuracies`-Verfügbarkeit in Bullet:** Über alle 29 Archive besitzen nur **19 von 355 Bullet-Partien** (`5.35 %`) Chess.com-`accuracies` (Rapid: `51/214`, Blitz: `107/547`). Für den Chess.com-Accuracy-MAE-Vergleich ist daher ein eigenes Accuracy-Referenz-Subset nötig (oder gezieltes Auslösen von Chess.com Game Reviews für weitere Bullet-Partien), während das eigentliche schachliche Korrektheits-Benchmark unabhängig auf dem Validation-Oracle basiert.
@@ -24,7 +24,7 @@ Dieses Dokument trennt strikt zwischen **echten Blockern** (nach Zielphase), **o
 ## 2. Offene technische Forschungsfragen (Phase 2–4)
 
 - **F-1 Optimaler Node-Budget-Kompromiss (`Quick`/`Standard`/`Deep`/`Validation`):** Liefern `100k` / `500k` / `2M` / `10M+` Nodes auf realen 400–1200-Elo-Partien von `sajanthinio` den besten Trade-off zwischen Laufzeit, Blunder-Recall und Bewertungsstabilität?
-- **F-2 `ucinewgame` allein vs. `ucinewgame` + `Clear Hash`:** Reicht `ucinewgame` + `isready` bei Stockfish 18/19 (`Threads = 1`) für 100 % bit-identische Reproduzierbarkeit bei Paired Root Evaluations (wie `T-Julsgaard` für SF18 mass: `0.0000000000` Differenz bei ~28 % Zeitersparnis), oder erfordert SF19 zusätzliches `Clear Hash`?
+- **F-2 `ucinewgame` allein vs. `ucinewgame` + `Clear Hash`:** *(Für Stockfish 19 auf Apple M5 empirisch beantwortet!)* Beide Varianten liefern 100 % bit-identische Ergebnisse (auch identisch zu frischem OS-Prozess); `ucinewgame` allein spart ~8 % Zeit (`400 ms` vs. `432 ms`). Auf der Linux-Proxmox-Zielplattform vor Phase 6 erneut per `benchmark` gegenprüfen.
 - **F-3 Stockfish native WDL vs. Lichess-Logistik als Expected-Score-Basis:** Schneidet Stockfish-natives `(W + D/2) / 1000` aus `UCI_ShowWDL` (versionsstabil über SF-Upgrades) oder die Lichess-Kurve (`0.00368208`) auf dem Hold-out-Testset bei 400–1200 Elo besser ab?
 - **F-4 Pass-2 Mate Hunt notwendig unter `go nodes`?** Wie hoch ist die Matt-Erkennungsrate bei `500k` Nodes ohne Pass-2 Mate Hunt im Vergleich zu `Ginzoh`s Befund (43–51 % bei flacher Tiefe d12/d16)?
 - **F-5 `uncertain`-Kalibrierung:** Welche konkreten Schwellen (Score-Drift zwischen Quick und Deep, `is_time_capped`, extreme negative Loss-Werte) trennen echte Suchinstabilität zuverlässig von normalem Rauschen?

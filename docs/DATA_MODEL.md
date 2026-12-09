@@ -411,3 +411,16 @@ In Phase 1 (`backend/chesslab/db/migrations/versions/0001_phase1_data_acquisitio
    - `games`: `termination_username_mismatch`, `pgn_timezone_raw`, `tournament_url`, `match_url`, `raw_fen_field_count`, `final_fen_epd_matches`, `accuracies_updated_at_utc`, `data_quality_flags_json`, `raw_json_sha256`, `metadata_updated_at_utc`; `identity_source` nutzt `composite_fallback` (statt bare `pgn_hash`), da ein PGN-Hash allein keine global sichere Identität darstellt.
    - `moves`: `is_castling`, `is_en_passant`, `promotion_piece` und `data_quality_status` (`ok` | `post_increment` | `daily_elapsed` | `missing_clock` | `invalid_clock` | `anomalous_clock` | `no_time_control`).
    - `sync_state`: `is_finalized_month` wurde durch `import_complete` und `last_revalidated_at_utc` ersetzt, da historische Monatsarchive nicht als unveränderlich behandelt werden, sondern konservativ per ETag revalidiert und auf lokale Vollständigkeit geprüft werden.
+
+---
+
+## 6. Umsetzungsstand Phase 2 (`0002_phase2`)
+
+In Phase 2 (`backend/chesslab/db/migrations/versions/0002_phase2_analysis_core.py`) wurden die Analyse-Core-Tabellen ergänzt (ohne die bestehende Phase-1-Datenbank zu verändern):
+
+- **`engine_fingerprints`** *(neu normalisiert gegenüber Phase-0-Entwurf)*: Speichert `fingerprint_key`, `engine_name`, `engine_version`, `binary_path`, `binary_sha256`, `nnue_file`, `nnue_embedded`, `nnue_sha256`, `platform_arch`, `compiler_info` und `supported_options_json` zentral.
+- **`analysis_runs`**: Versionierte Analyseläufe mit `is_preferred`-Auswahlflag (ältere Läufe bleiben unverändert erhalten), Suchprofil, Reset-Strategie, Fortschritt, Eskalations-, Cache-Hit- und Time-Cap-Zählern.
+- **`evaluations`**: Strikte Trennung von `root_free`, `root_played_restricted`, `adaptive_root_free`, `adaptive_root_played` und `terminal`; getrennte Roh-/Weiss-/Mover-Scores für CP vs. Mate (keine künstliche Mate→CP-Konvertierung), Engine-WDL, Bound-Flags, `claimable_draw_flags`, PV-Legalität (`pv_is_legal`), ehrliche `stop_reason_reliability`, unveränderte negative Paired-Root-Deltas und `contradiction_detected`.
+- **`position_cache`**: Zusammengesetzter SHA-256-Key über Stellung, Zughistorie, Halbzugzähler, Engine-/NNUE-Hash, Threads/Hash/WDL, Node-Budget, MultiPV, `restricted_move_uci`, Reset-Strategie und Syzygy; speichert ausschliesslich vollständige, nicht-zeitlimitierte, nicht-geboundete, legale Ergebnisse.
+- **`jobs`**: Persistente SQLite-Queue mit Priorität, partiellem Unique-Index `ux_jobs_active_idempotency`, Leases, Heartbeats, Retry-Limits und `analysis_run_id`-Verknüpfung für Wiederaufnahme.
+- **Noch zurückgestellt (Phase 3–7):** `classifications`, `tactical_errors`, `training_puzzles`, `training_attempts`.

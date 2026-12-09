@@ -26,9 +26,9 @@ Das langfristige Erfolgskriterium ist nicht die Anzahl implementierter Features,
 
 ## Projektstatus
 
-- **Aktuelle Phase:** **Phase 1 – Data Acquisition (abgeschlossen, empirisch abgenommen)**
-- **Nächste Phase:** Phase 2 – Stockfish Analysis Core (startet erst nach expliziter Freigabe, lokaler Stockfish-Installation und Proxmox-Hardware-Audit)
-- **Umgebung:** Lokale Entwicklung auf macOS arm64 (Apple M5, 10 Kerne, 24 GB RAM, Ziel-Runtime **Python 3.12.13** in `.venv`); späteres Self-Hosting auf bestehendem Proxmox-Homeserver.
+- **Aktuelle Phase:** **Phase 2 – Stockfish Analysis Core (abgeschlossen, empirisch getestet & gebenchmarkt)**
+- **Nächste Phase:** Phase 3 – Classification & Accuracy (startet erst nach expliziter Freigabe)
+- **Umgebung:** Lokale Entwicklung auf macOS arm64 (Apple M5, 10 Kerne, 24 GB RAM, Python `3.12.13` in `.venv`, **Stockfish 19** `/opt/homebrew/bin/stockfish`, NNUE `nn-1a298aa575a0.nnue` eingebettet). Proxmox-Hardware-Audit bleibt vor produktiver Worker-Dimensionierung / Phase 6 offen.
 
 ### Ziel-Tech-Stack (Baseline)
 - **Backend & Analyse:** Python 3.12, `python-chess`, Stockfish (externer UCI-Subprozess), `httpx`, FastAPI, SQLite (WAL), SQLAlchemy, Alembic
@@ -71,27 +71,30 @@ chesslab/
 
 ---
 
-## Lokale CLI & Tests (Phase 1)
+## Lokale CLI & Tests (Phase 1 & Phase 2)
 
 ```bash
-# 1. Datenbank (SQLite WAL) initialisieren / migrieren (Alembic)
+# Phase 1: Datenbank & Chess.com Sync
 .venv/bin/python -m chesslab.cli db-init
-
-# 2. Spielerprofil & Rating-Snapshot abrufen
 .venv/bin/python -m chesslab.cli fetch-profile --username sajanthinio
-
-# 3. Vollständigen historischen Import ausführen
 .venv/bin/python -m chesslab.cli import-full --username sajanthinio
-
-# 4. Inkrementellen Sync mit konservativer Revalidierung ausführen
 .venv/bin/python -m chesslab.cli sync --username sajanthinio
-
-# 5. Importstatus & Datenqualitätsbericht anzeigen
 .venv/bin/python -m chesslab.cli status
 .venv/bin/python -m chesslab.cli quality-report
 
-# 6. Automatisierte Tests (standardmässig offline; Live-API-Test explizit opt-in)
+# Phase 2: Stockfish Analysis Core, Jobs & Benchmark
+.venv/bin/python -m chesslab.cli engine-info --bench
+.venv/bin/python -m chesslab.cli analyze-game --game-id 336 --profile quick
+.venv/bin/python -m chesslab.cli enqueue-games --limit 3 --profile quick
+.venv/bin/python -m chesslab.cli worker-start --workers 2 --once
+.venv/bin/python -m chesslab.cli analysis-progress
+.venv/bin/python -m chesslab.cli retry-failed
+.venv/bin/python -m chesslab.cli show-analysis --game-id 336 --limit-plies 10
+.venv/bin/python -m chesslab.cli benchmark --profiles quick,standard,deep --games-per-mode 1 --workers 2
+
+# Automatisierte Tests (Standard: 100 % offline; Live-API & Stockfish explizit opt-in)
 .venv/bin/pytest -v
+.venv/bin/pytest -m stockfish -v
 .venv/bin/pytest -m live_api -v
 ```
 

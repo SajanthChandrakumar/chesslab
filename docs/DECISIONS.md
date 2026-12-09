@@ -105,3 +105,16 @@ Dieses Protokoll trennt strikt zwischen **bestätigten Fakten**, **getroffenen B
   2. Vor jedem `If-None-Match` wird die lokale Vollständigkeit (Partien + Halbzüge) geprüft.
   3. Vergangene Monate werden konservativ per TTL (`24 h` für letzte 3 Monate, `7 d` für ältere Monate) per `If-None-Match` revalidiert, statt dauerhaft als unveränderlich zu gelten.
   4. Identitätskonflikte werden in `identity_conflicts` protokolliert und übersprungen; fehlende UUID+URL nutzen einen zusammengesetzten Fallback-Schlüssel (`composite_fallback`), niemals einen blossen PGN-Hash.
+
+---
+
+## ADR-010: Stockfish-19-Streaming-Abstraktion, Cold-TT (`ucinewgame`) & normalisierte Engine-Fingerprints (Phase 2)
+- **Status:** Akzeptiert & empirisch verifiziert (`0002_phase2`, `2026-12-09`)
+- **Bestätigte empirische Fakten (Stockfish 19, Apple M5 `Darwin-arm64`, `nn-1a298aa575a0.nnue`):**
+  - Cold-TT-Experiment (3 Positionen × 3 Wiederholungen, `Threads=1`, `100k` Nodes): `ucinewgame` (100 % bit-identisch, Median `400 ms`), `clear_hash` (100 %, `433 ms`), `ucinewgame_and_clear_hash` (100 %, `432 ms`), frischer OS-Prozess (100 %, 3/3 exakt identisch zu `ucinewgame`).
+  - `python-chess` `analyse()` liefert nur die allerletzte UCI-`info`-Zeile, die unter `go nodes` eine Aspiration-Window-Bound-Zeile (`lowerbound`/`upperbound`) sein kann oder leicht unter dem Knotenbudget liegt.
+- **Entscheidung:**
+  1. `ucinewgame` wird als Standard-Cold-TT-Strategie genutzt (100 % bit-identisch zu `Clear Hash` und frischem Prozess bei ~8 % geringerem Overhead).
+  2. `StockfishEngine.analyze_position` nutzt Streaming via `engine.analysis(...)`, bevorzugt stets exakte (nicht-geboundete) Zeilen je MultiPV-Rang, markiert reine Bound-Fallbacks explizit (`is_lowerbound`/`is_upperbound`) und verfolgt `max_nodes_seen` für ehrliche `stop_reason`-Ableitung (`inferred` vs. `exact` bei Terminalstellungen).
+  3. Engine-Metadaten werden in `engine_fingerprints` normalisiert; freie (`root_free`), eingeschränkte (`root_played_restricted`) und eskalierte (`adaptive_root_*`) Suchen werden getrennt gespeichert und über `position_cache` strikt getrennt gecacht.
+  4. Vorläufige empfohlene lokale Suchkonfiguration bis zum Phase-4-Benchmark: `quick` (`100k` Nodes) + Paired Root + selektive adaptive Eskalation auf kritische Züge (`max_escalations=2`).

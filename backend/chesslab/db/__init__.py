@@ -1,12 +1,17 @@
 """Database package for ChessLab (SQLite WAL, SQLAlchemy 2.x, Alembic)."""
 
 from chesslab.db.models import (
+    AnalysisRun,
     Base,
+    EngineFingerprint,
+    Evaluation,
     Game,
     IdentityConflict,
     ImportRun,
+    Job,
     Move,
     Player,
+    PositionCache,
     RatingSnapshot,
     SyncState,
 )
@@ -18,12 +23,17 @@ from chesslab.db.session import (
 )
 
 __all__ = [
+    "AnalysisRun",
     "Base",
+    "EngineFingerprint",
+    "Evaluation",
     "Game",
     "IdentityConflict",
     "ImportRun",
+    "Job",
     "Move",
     "Player",
+    "PositionCache",
     "RatingSnapshot",
     "SyncState",
     "begin_immediate",

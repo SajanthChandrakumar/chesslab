@@ -309,3 +309,258 @@ class IdentityConflict(Base):
     detected_at_utc: Mapped[str] = mapped_column(
         String(32), nullable=False, default=utc_now_iso
     )
+
+
+class EngineFingerprint(Base):
+    """Normalized identity of an executed Stockfish binary and its NNUE/platform environment."""
+
+    __tablename__ = "engine_fingerprints"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    fingerprint_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    engine_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    engine_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    binary_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    binary_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    nnue_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    nnue_embedded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    nnue_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    platform_arch: Mapped[str] = mapped_column(String(128), nullable=False)
+    compiler_info: Mapped[str | None] = mapped_column(Text, nullable=True)
+    supported_options_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+
+
+class AnalysisRun(Base):
+    """Versioned Stockfish analysis run over an eligible game (never overwrites raw data)."""
+
+    __tablename__ = "analysis_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    engine_fingerprint_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("engine_fingerprints.id"), nullable=False
+    )
+    analysis_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="phase2_v1"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # running | completed | partial | failed | interrupted | superseded
+    is_preferred: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    search_profile: Mapped[str] = mapped_column(String(32), nullable=False)
+    paired_root_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    reset_strategy: Mapped[str] = mapped_column(String(32), nullable=False)
+    node_budget: Mapped[int] = mapped_column(Integer, nullable=False)
+    movetime_cap_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    multipv_default: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    threads: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    hash_mb: Mapped[int] = mapped_column(Integer, nullable=False)
+    syzygy_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    adaptive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    config_json: Mapped[str] = mapped_column(Text, nullable=False)
+    total_plies_target: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    plies_completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    escalations_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_hits_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    time_capped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_wall_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+    finished_at_utc: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    evaluations: Mapped[list[Evaluation]] = relationship(
+        back_populates="analysis_run", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        Index("ix_analysis_runs_game_preferred", "game_id", "is_preferred"),
+    )
+
+
+class Evaluation(Base):
+    """Unaltered Layer-1 engine evaluation (free root, restricted root, adaptive, or terminal)."""
+
+    __tablename__ = "evaluations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False
+    )
+    move_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("moves.id", ondelete="CASCADE"), nullable=False
+    )
+    engine_fingerprint_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("engine_fingerprints.id"), nullable=False
+    )
+
+    ply: Mapped[int] = mapped_column(Integer, nullable=False)
+    search_type: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # root_free | root_played_restricted | adaptive_root_free | adaptive_root_played | terminal
+    escalation_level: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    escalation_trigger: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    multipv_rank: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    restricted_move_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    fen_before: Mapped[str] = mapped_column(String(128), nullable=False)
+    position_history_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    halfmove_clock_before: Mapped[int] = mapped_column(Integer, nullable=False)
+    side_to_move: Mapped[str] = mapped_column(String(8), nullable=False)
+    played_move_uci: Mapped[str] = mapped_column(String(16), nullable=False)
+    best_move_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    # Strict CP vs Mate separation (never convert Mate to synthetic CP in raw data!)
+    score_type: Mapped[str] = mapped_column(
+        String(24), nullable=False
+    )  # cp | mate | terminal_mate | terminal_draw | none
+    raw_score_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    raw_score_mate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    white_score_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    white_score_mate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mover_score_cp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mover_score_mate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # Engine WDL model estimates (per mille; NOT calibrated human win probability!)
+    raw_wdl_win: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    raw_wdl_draw: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    raw_wdl_loss: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    white_wdl_win: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    white_wdl_draw: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    white_wdl_loss: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    is_lowerbound: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_upperbound: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_terminal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    terminal_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    claimable_draw_flags: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    pv_uci: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pv_san: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pv_is_legal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    search_profile: Mapped[str] = mapped_column(String(32), nullable=False)
+    requested_nodes: Mapped[int] = mapped_column(Integer, nullable=False)
+    nodes_searched: Mapped[int] = mapped_column(Integer, nullable=False)
+    depth_reached: Mapped[int] = mapped_column(Integer, nullable=False)
+    seldepth: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    engine_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    wall_time_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    nps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tbhits: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hashfull: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reset_strategy: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    stop_reason: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # nodes_limit | movetime_cap | mate_found | terminal | cache_hit | unknown | error
+    stop_reason_reliability: Mapped[str] = mapped_column(
+        String(16), nullable=False
+    )  # exact | inferred | unknown
+    is_time_capped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_incomplete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cache_hit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    # Signed raw paired-root deltas (negative losses preserved UNCHANGED!)
+    raw_cp_delta_mover: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    raw_wdl_expected_delta_mover: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_negative_loss: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    contradiction_detected: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+
+    analysis_run: Mapped[AnalysisRun] = relationship(back_populates="evaluations")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "analysis_run_id",
+            "ply",
+            "search_type",
+            "escalation_level",
+            "multipv_rank",
+            name="uq_evaluations_run_ply_scope",
+        ),
+        Index("ix_evaluations_run_ply", "analysis_run_id", "ply"),
+        Index("ix_evaluations_game_ply", "game_id", "ply"),
+    )
+
+
+class PositionCache(Base):
+    """History- and engine-version-aware cache for exact, complete Stockfish evaluations."""
+
+    __tablename__ = "position_cache"
+
+    cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    engine_fingerprint_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("engine_fingerprints.id"), nullable=False, index=True
+    )
+    epd: Mapped[str] = mapped_column(String(128), nullable=False)
+    position_history_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    halfmove_clock: Mapped[int] = mapped_column(Integer, nullable=False)
+    search_profile: Mapped[str] = mapped_column(String(32), nullable=False)
+    node_budget: Mapped[int] = mapped_column(Integer, nullable=False)
+    multipv: Mapped[int] = mapped_column(Integer, nullable=False)
+    restricted_move_uci: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reset_strategy: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+    last_hit_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+    hit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class Job(Base):
+    """Persistent SQLite job queue with priority, leases, heartbeat, retries, and idempotency."""
+
+    __tablename__ = "jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    game_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=True
+    )
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="queued"
+    )  # queued | running | completed | failed | cancelled
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    run_after_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+    worker_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    locked_at_utc: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    lease_expires_at_utc: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    heartbeat_at_utc: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    progress_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    analysis_run_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("analysis_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+    updated_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+    finished_at_utc: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    __table_args__ = (
+        Index("ix_jobs_claim_order", "status", "priority", "run_after_utc"),
+        Index("ix_jobs_lease_expiry", "status", "lease_expires_at_utc"),
+    )

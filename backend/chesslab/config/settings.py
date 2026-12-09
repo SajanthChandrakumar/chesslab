@@ -93,6 +93,18 @@ class Settings:
     database_url: str = "sqlite:///./data/chesslab.db"
     sqlite_busy_timeout_ms: int = 5000
 
+    # Stockfish Analysis Core (Phase 2 — experimental baseline defaults)
+    stockfish_path: str = "/opt/homebrew/bin/stockfish"
+    stockfish_workers: int = 2
+    stockfish_threads_per_worker: int = 1
+    stockfish_hash_mb: int = 64
+    stockfish_default_profile: str = "standard"
+    stockfish_movetime_cap_ms: int = 10000
+    stockfish_reset_strategy: str = "ucinewgame"
+    worker_lease_seconds: int = 120
+    worker_max_attempts: int = 3
+    syzygy_path: str = ""
+
     def __post_init__(self) -> None:
         parsed = urlparse(self.chesscom_api_base_url)
         if parsed.scheme != "https" or parsed.netloc.lower() != "api.chess.com":
@@ -113,7 +125,20 @@ class Settings:
             )
         if not self.database_url.startswith("sqlite"):
             raise ValueError(
-                f"Phase 1 supports SQLite database URLs only, got {self.database_url!r}"
+                f"Phase 1/2 supports SQLite database URLs only, got {self.database_url!r}"
+            )
+        if self.stockfish_default_profile not in ("quick", "standard", "deep", "validation"):
+            raise ValueError(
+                f"Invalid STOCKFISH_DEFAULT_PROFILE: {self.stockfish_default_profile!r}"
+            )
+        if self.stockfish_reset_strategy not in (
+            "ucinewgame",
+            "clear_hash",
+            "ucinewgame_and_clear_hash",
+            "none",
+        ):
+            raise ValueError(
+                f"Invalid STOCKFISH_RESET_STRATEGY: {self.stockfish_reset_strategy!r}"
             )
 
 
@@ -168,4 +193,22 @@ def load_settings(
         sqlite_busy_timeout_ms=_get_int(
             merged, "SQLITE_BUSY_TIMEOUT_MS", 5000, minimum=100
         ),
+        stockfish_path=_get_str(merged, "STOCKFISH_PATH", "/opt/homebrew/bin/stockfish"),
+        stockfish_workers=_get_int(merged, "STOCKFISH_WORKERS", 2, minimum=1),
+        stockfish_threads_per_worker=_get_int(
+            merged, "STOCKFISH_THREADS_PER_WORKER", 1, minimum=1
+        ),
+        stockfish_hash_mb=_get_int(merged, "STOCKFISH_HASH_MB", 64, minimum=1),
+        stockfish_default_profile=_get_str(
+            merged, "STOCKFISH_DEFAULT_PROFILE", "standard"
+        ).lower(),
+        stockfish_movetime_cap_ms=_get_int(
+            merged, "STOCKFISH_MOVETIME_CAP_MS", 10000, minimum=100
+        ),
+        stockfish_reset_strategy=_get_str(
+            merged, "STOCKFISH_RESET_STRATEGY", "ucinewgame"
+        ).lower(),
+        worker_lease_seconds=_get_int(merged, "WORKER_LEASE_SECONDS", 120, minimum=10),
+        worker_max_attempts=_get_int(merged, "WORKER_MAX_ATTEMPTS", 3, minimum=1),
+        syzygy_path=_get_str(merged, "SYZYGY_PATH", ""),
     )

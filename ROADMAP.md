@@ -39,24 +39,24 @@ Die Entwicklung erfolgt strikt phasenweise mit messbaren Abnahmekriterien (GO/NO
 
 ---
 
-## Phase 2 – Stockfish Analysis Core
+## Phase 2 – Stockfish Analysis Core *(Status: Abgeschlossen & empirisch gebenchmarkt)*
 
-**Voraussetzung (Pre-Phase-2-Gate):**
-- Lokale Stockfish-Installation (macOS) **und** Hardware-Audit des Proxmox-Homeservers (CPU-Modell, ISA/AVX2/BMI2, Kerne, RAM, Disk) zur Kalibrierung der Worker-Anzahl und Hash-Grösse.
+**Hinweis zum Proxmox-Audit:** Die lokale Stockfish-19-Installation und -Vermessung ist abgeschlossen; der Proxmox-Hardware-Audit bleibt für die finale Produktions-Worker-Dimensionierung vor Phase 6 erforderlich.
 
 **Ziel:** Reproduzierbare, absturzsichere Layer-1-Engine-Pipeline mit persistentem DB-Job-Worker.
 
 - **Liefergegenstände:**
-  - Stockfish-UCI-Wrapper (`python-chess`, `Threads=1`, `UCI_ShowWDL=true`, `go nodes N` + `movetime`-Sicherheitskappe, `lowerbound`/`upperbound`-Filter, Terminal-Kurzschluss)
-  - Prozesspool mit N Single-Thread-Stockfish-Prozessen und vollständigem Engine-Fingerprinting (Binary-SHA256, NNUE-SHA256, Version, Plattform, Hash, Stop-Reason)
-  - Paired Root Evaluation (`root` + `searchmoves <played>`) mit definierter Cold-TT-Semantik und Übergabe der vollständigen Zughistorie
-  - Adaptive Suchstrategie (Quick/Standard/Deep/Validation-Profile, selektives MultiPV=2, optional Pass-2 Mate Hunt)
-  - Versions- und wiederholungsbewusster `position_cache`
-  - Persistenter DB-Job-Worker mit Lease/Heartbeat, Absturz-Recovery, Retry-Backoff und Idempotenz
-- **Abnahmekriterien:**
-  - Nachgewiesene Reproduzierbarkeit unter Cold-TT-Bedingungen (`stop_reason == nodes_limit`) in automatisierten Tests
-  - Time-capped Analysen (`stop_reason == movetime_cap`) explizit markiert
-  - Absturz- und Restart-Recovery-Tests für Engine-Kill und Worker-Neustart grün
+  - [x] Stabile offizielle Stockfish-19-Installation (`/opt/homebrew/bin/stockfish`, SHA-256 `4f75fb47...`, eingebettetes NNUE `nn-1a298aa575a0.nnue`) inkl. UCI-Handshake & Bench
+  - [x] Stockfish-UCI-Abstraktion (`backend/chesslab/engine/uci_engine.py`: `Threads=1`, `UCI_ShowWDL=true`, Streaming-Bound-Filterung, Terminal- vs. beanspruchbare Remis-Trennung, PV-Legalitätsprüfung, ehrlicher `stop_reason`, Crash-/Timeout-Recovery)
+  - [x] Paired Root Evaluation (`root_free` + `root_played_restricted` via `root_moves`), empirischer Cold-TT-Nachweis (`ucinewgame` 100 % bit-identisch zu `Clear Hash` & frischem Prozess), unveränderte Speicherung negativer Evaluation-Loss-Werte
+  - [x] Experimentelle Suchprofile (`quick` 100k / `standard` 500k / `deep` 2M / `validation` 10M) & begrenzte adaptive Eskalation (`max_escalations=2`)
+  - [x] Alembic-Migration `0002_phase2` (`engine_fingerprints`, `analysis_runs`, `evaluations`, `position_cache`, `jobs`) unter vollständigem Erhalt der Phase-1-Datenbank
+  - [x] Persistenter SQLite-Job-Worker (`N x Threads=1` Prozesspool, atomare Claims, Leases/Heartbeats, Stale-Recovery, Retry-Limits, Graceful Shutdown) & erweiterte CLI
+  - [x] `33` Offline-Unit-/Integrationstests (Mock-Engine) + `2` echte Stockfish-19-Integrationstests (`-m stockfish`) + begrenzter empirischer Benchmark
+- **Verifizierte Abnahmekriterien (`2026-12-09`):**
+  - [x] 100 % bit-identische Cold-TT-Reproduzierbarkeit (`ucinewgame`) unter `Threads=1` / `go nodes`
+  - [x] 60.7× Cache-Speedup (`112` Hits), 1.38× 2-Worker-Speedup auf 3 Partien, `0` Time-Caps, `100 %` legale PVs
+  - [x] Alle Phase-1- und Phase-2-Tests sowie Stockfish-Integrationstests grün; Phase-1-DB unverändert erhalten
 
 ---
 

@@ -388,3 +388,47 @@ def test_etag_consistency_after_failed_transaction_and_resume_recovery(tmp_path:
         assert session.scalar(select(func.count(Game.id))) == 2
         assert session.scalar(select(func.count(RatingSnapshot.id))) == 4
     engine.dispose()
+
+
+def test_http_200_identical_json_reimport_is_idempotent(tmp_path: Path):
+    """Phase-1 Preflight check: re-importing identical JSON via HTTP 200 (not 304)
+    must produce 0 duplicate games, 0 duplicate moves, and 0 spurious updates.
+    """
+    _, engine, settings = _setup_db(tmp_path)
+    g1 = make_live_game(
+        uuid="55555555-5555-4555-8555-555555555555",
+        url="https://www.chess.com/game/live/7000001",
+        pgn=PGN_SPECIAL_MOVES,
+        white_result="win",
+        black_result="timeout",
+    )
+    server = FakeChessComServer({"2025/04": ('W/"etag-v1"', [g1])})
+
+    with ChessComClient(
+        transport=httpx.MockTransport(server.handler),
+        min_request_interval_seconds=0.0,
+    ) as client:
+        svc = SyncService(engine, client, settings)
+        first = svc.sync_games(mode="full")
+        assert first.games_inserted == 1
+        assert first.moves_inserted == 7
+
+        # Change ETag ONLY so server returns HTTP 200 with IDENTICAL JSON payload!
+        server.archives["2025/04"] = ('W/"etag-v2-same-body"', [dict(g1)])
+        second = svc.sync_games(mode="full")
+        assert second.archives_fetched == 1
+        assert second.archives_304 == 0
+        assert second.games_seen == 1
+        assert second.games_inserted == 0
+        assert second.games_updated == 0
+        assert second.games_unchanged == 1
+        assert second.moves_inserted == 0
+
+    with Session(engine) as session:
+        assert session.scalar(select(func.count(Game.id))) == 1
+        assert session.scalar(select(func.count(Move.id))) == 7
+        game = session.scalar(select(Game))
+        assert game is not None
+        assert game.termination_normalized == "timeout"
+        assert game.metadata_updated_at_utc is None
+    engine.dispose()
