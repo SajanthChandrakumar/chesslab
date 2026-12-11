@@ -60,20 +60,21 @@ Die Entwicklung erfolgt strikt phasenweise mit messbaren Abnahmekriterien (GO/NO
 
 ---
 
-## Phase 3 – Classification & Accuracy
+## Phase 3 – Classification & Accuracy *(Status: Abgeschlossen & deterministisch verifiziert)*
 
-**Ziel:** Entkoppelte Layer-2-Engine (Move Quality) und erste deterministische Layer-3-Taktikdetektoren auf gespeicherten Layer-1-Daten.
+**Ziel:** Modulare, versionierte, austauschbare Layer-2-Bewertungs- & Accuracy-Engine rein auf gespeicherten Layer-1-Stockfish-Rohdaten (vor der empirischen Modellauswahl in Phase 4).
 
 - **Liefergegenstände:**
-  - Implementierung der Bewertungsmodelle A, B, C und ausgewählter Referenzvarianten (D) rein auf gespeicherten `evaluations` (ohne erneuten Stockfish-Lauf)
-  - Unveränderte Speicherung roher Deltas (inkl. negativer Verluste) sowie transparenter abgeleiteter Klassifizierungen (`best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`, `brilliant`, `great`, `book`, `miss`, `forced`, `uncertain`)
-  - CC0-Eröffnungsbuch (`lichess-org/chess-openings`, 4-Feld-EPD, transpositionssicher) mit Book-Blunder-Gate
-  - Board-verifizierte Taktikdetektoren (hängende Figuren/SEE, Gabel, Fesselung, Spiess, Doppelangriff, verpasstes Matt, Grundreihenschwäche, übersehene Drohung)
-  - Automatisierte Legalitätsprüfung aller erzeugten Varianten
-- **Abnahmekriterien:**
-  - Re-Klassifizierung gespeicherter Spiele unter neuem `model_version` ohne Stockfish-Aufruf möglich
-  - 100 % der Matt-, Terminal-, Book-Gate- und Negative-Loss-Regressionstests grün
-  - 100 % Legalitätsquote bei allen generierten Varianten und Erklärungen
+  - [x] Austauschbare, versionierte Modelle (`model_a_cpl@v1`, `model_b_lichess@v1`, `model_c_wdl@v1`, `model_d_hybrid@v1`, `model_d_hybrid_lichess15@v1`) mit deterministischem `config_fingerprint` rein auf gespeicherten `evaluations`
+  - [x] Vollständige, versionierte Mate-Transition-Matrix (`mate_matrix_v1`) über alle 11 Übergänge inkl. tatsächlich ausgeführtem Matt in 1 (ohne synthetische CP in Rohdaten)
+  - [x] Konservative, getrennt gespeicherte Special Move Detection (`brilliant_candidate`, `great_candidate`, `sacrifice`, `only_good_move`, `only_legal_move`, `missed_win`, `missed_mate`, `allows_mate`, `book_move`, `uncertain`) inkl. legaler Brett-/PV-Prüfung, Book-Blunder-Guard und expliziter `determinability`-Metadaten
+  - [x] Diskrete Qualitäts- & Unsicherheitslogik (`ok | uncertain | insufficient_data`, keine unkalibrierten Confidence-Zahlen, optionales Follow-up-Job-Enqueueing)
+  - [x] 4 Game-Level-Accuracy-Aggregationen (`arithmetic`, `harmonic`, `lichess_volatility`, `chesslab_experimental`) getrennt für Weiss & Schwarz inkl. Abdeckung, Mindestzugzahl und Ausschlusszählern
+  - [x] Alembic-Migration `0003_phase3` (`classification_runs`, `classifications`, `game_accuracies`), 7 neue CLI-Befehle, `62` Offline-Tests + `2` Stockfish-Tests + begrenzter 5-Partien-Modellvergleich (107 Halbzüge)
+- **Verifizierte Abnahmekriterien (`2026-12-12`):**
+  - [x] Idempotente Neuklassifizierung unter mehreren Modellen & Konfigurationen ohne Stockfish-Aufruf und ohne Mutation von Layer-1-Daten
+  - [x] 100 % der Schwellen-, Symmetrie-, Mate-Matrix-, Special-Move-, Book-Guard-, Negative-Loss-, Unsicherheits- & Migrations-Tests grün
+  - [x] Alle Phase-1- und Phase-2-Regressionstests grün; `gitleaks` sauber; vollständige Layer-3-Coaching-Detektoren bleiben Phase 4/7 vorbehalten
 
 ---
 

@@ -564,3 +564,184 @@ class Job(Base):
         Index("ix_jobs_claim_order", "status", "priority", "run_after_utc"),
         Index("ix_jobs_lease_expiry", "status", "lease_expires_at_utc"),
     )
+
+
+class ClassificationRun(Base):
+    """Versioned Layer-2 classification run built purely on stored Layer-1 engine data."""
+
+    __tablename__ = "classification_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    analysis_run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    engine_fingerprint_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("engine_fingerprints.id"), nullable=False
+    )
+
+    model_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    scale_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    config_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    config_json: Mapped[str] = mapped_column(Text, nullable=False)
+    mate_matrix_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    accuracy_policy_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # completed | partial | insufficient_data
+    is_complete_game: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    total_game_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    classified_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ok_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    uncertain_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    insufficient_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    coverage_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    created_at_utc: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=utc_now_iso
+    )
+
+    classifications: Mapped[list[MoveClassification]] = relationship(
+        back_populates="classification_run", cascade="all, delete-orphan"
+    )
+    game_accuracies: Mapped[list[GameAccuracy]] = relationship(
+        back_populates="classification_run", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "analysis_run_id",
+            "model_name",
+            "model_version",
+            "config_fingerprint",
+            name="uq_classification_runs_identity",
+        ),
+        Index("ix_classification_runs_game_model", "game_id", "model_name", "model_version"),
+    )
+
+
+class MoveClassification(Base):
+    """Per-ply Layer-2 classification with raw/derived losses, special features, and provenance."""
+
+    __tablename__ = "classifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    classification_run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("classification_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False
+    )
+    move_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("moves.id", ondelete="CASCADE"), nullable=False
+    )
+    ply: Mapped[int] = mapped_column(Integer, nullable=False)
+    side_to_move: Mapped[str] = mapped_column(String(8), nullable=False)
+
+    model_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    config_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    primary_free_evaluation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("evaluations.id", ondelete="SET NULL"), nullable=True
+    )
+    primary_played_evaluation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("evaluations.id", ondelete="SET NULL"), nullable=True
+    )
+    used_evaluation_ids_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+    basic_quality: Mapped[str] = mapped_column(String(32), nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    uncertainty_reasons_json: Mapped[str] = mapped_column(Text, nullable=False)
+    is_near_threshold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    near_threshold_margin: Mapped[float | None] = mapped_column(Float, nullable=True)
+    follow_up_recommended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    # Signed raw losses preserved UNCHANGED alongside clamped derived loss
+    raw_cp_loss: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    raw_win_pct_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    raw_wdl_loss_pp: Mapped[float | None] = mapped_column(Float, nullable=True)
+    raw_model_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    clamped_model_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_negative_loss: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    mover_score_best: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mover_score_played: Mapped[float | None] = mapped_column(Float, nullable=True)
+    white_win_pct_before: Mapped[float | None] = mapped_column(Float, nullable=True)
+    white_win_pct_after: Mapped[float | None] = mapped_column(Float, nullable=True)
+    move_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    mate_transition_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    mate_transition_rationale: Mapped[str] = mapped_column(Text, nullable=False)
+
+    # Special move flags stored strictly separately from basic_quality
+    is_brilliant_candidate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_great_candidate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_sacrifice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_only_good_move: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_only_legal_move: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_missed_win: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_missed_mate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_allows_mate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_book_move: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_uncertain_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    special_moves_json: Mapped[str] = mapped_column(Text, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+
+    classification_run: Mapped[ClassificationRun] = relationship(
+        back_populates="classifications"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("classification_run_id", "ply", name="uq_classifications_run_ply"),
+        Index("ix_classifications_game_ply", "game_id", "ply"),
+        Index("ix_classifications_quality_status", "quality_status", "basic_quality"),
+    )
+
+
+class GameAccuracy(Base):
+    """Per-player, per-method game accuracy linked to a versioned ClassificationRun."""
+
+    __tablename__ = "game_accuracies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    classification_run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("classification_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False
+    )
+    side: Mapped[str] = mapped_column(String(8), nullable=False)  # white | black
+    aggregation_method: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # arithmetic | harmonic | lichess_volatility | chesslab_experimental
+    accuracy_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_player_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    evaluable_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    included_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    excluded_forced_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    excluded_book_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    excluded_uncertain_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    excluded_insufficient_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mate_plies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    coverage_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    is_complete_game: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    meets_min_moves: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    exclusion_policy_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+    classification_run: Mapped[ClassificationRun] = relationship(
+        back_populates="game_accuracies"
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "classification_run_id",
+            "side",
+            "aggregation_method",
+            name="uq_game_accuracies_run_side_method",
+        ),
+        Index("ix_game_accuracies_game_side", "game_id", "side"),
+    )

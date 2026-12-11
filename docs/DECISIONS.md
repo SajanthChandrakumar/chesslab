@@ -118,3 +118,19 @@ Dieses Protokoll trennt strikt zwischen **bestätigten Fakten**, **getroffenen B
   2. `StockfishEngine.analyze_position` nutzt Streaming via `engine.analysis(...)`, bevorzugt stets exakte (nicht-geboundete) Zeilen je MultiPV-Rang, markiert reine Bound-Fallbacks explizit (`is_lowerbound`/`is_upperbound`) und verfolgt `max_nodes_seen` für ehrliche `stop_reason`-Ableitung (`inferred` vs. `exact` bei Terminalstellungen).
   3. Engine-Metadaten werden in `engine_fingerprints` normalisiert; freie (`root_free`), eingeschränkte (`root_played_restricted`) und eskalierte (`adaptive_root_*`) Suchen werden getrennt gespeichert und über `position_cache` strikt getrennt gecacht.
   4. Vorläufige empfohlene lokale Suchkonfiguration bis zum Phase-4-Benchmark: `quick` (`100k` Nodes) + Paired Root + selektive adaptive Eskalation auf kritische Züge (`max_escalations=2`).
+
+---
+
+## ADR-011: Phase 3 – Modulare, versionierte Layer-2-Klassifizierungs- & Accuracy-Architektur
+
+- **Datum:** 2026-12-12
+- **Status:** Implementiert (experimentelle Baseline für Phase-4-Benchmark)
+- **Kontext:** Layer-2-Zugklassifizierung, Sondermerkmale, Qualitätskontrolle und Partie-Accuracy müssen vollständig von Layer-1-Stockfish-Rohdaten entkoppelt, ohne erneuten Stockfish-Aufruf wiederholbar und für den empirischen Modellvergleich in Phase 4 austauschbar sein.
+- **Entscheidung:**
+  1. **Austauschbare Bewertungsmodelle (Clean-Room):** Implementierung von 4 Modellen (`model_a_cpl@v1`, `model_b_lichess@v1`, `model_c_wdl@v1`, `model_d_hybrid@v1` + `model_d_hybrid_lichess15@v1` zum 15%- vs. 20%-Blunder-Vergleich) mit kanonischem SHA-256-`config_fingerprint`. Keine Codeübernahme aus AGPL- oder unlizenzierten Projekten.
+  2. **Explizite Mate-Transition-Matrix (`mate_matrix_v1`):** Alle 11 Übergänge (inkl. tatsächlich ausgeführtem Matt in 1 als `terminal_win`) werden ohne synthetische CP-Werte in Layer-1-Rohdaten behandelt.
+  3. **Strikte Trennung von Grundqualität & Sondermerkmalen:** `basic_quality` (`best`..`blunder`, `forced`, `uncertain`, `insufficient_data`) und 10 Sonderflags (`brilliant_candidate`, `great_candidate`, `sacrifice`, `only_good_move`, `only_legal_move`, `missed_win`, `missed_mate`, `allows_mate`, `book_move`, `uncertain`) werden getrennt gespeichert; fehlende MultiPV- oder Eröffnungsbuch-Daten werden als `not_determinable_*` ausgewiesen statt erfunden. `missed_win` und `blunder` können gleichzeitig auftreten; `book_move` unterliegt einem strengen Book-Blunder-Guard (`< 5.0 pp`).
+  4. **Diskrete Unsicherheits-Verdicts:** Keine unkalibrierten numerischen Confidence-Wahrscheinlichkeiten; nur `ok | uncertain | insufficient_data` mit expliziten Gründen (`incompatible_engine_fingerprints`, `mismatched_search_budgets`, `bound_score`, `time_capped_search`, `root_contradiction`, `negative_eval_loss_spike`, `cross_profile_instability`, fehlende Engine-Daten).
+  5. **4 Accuracy-Aggregationen & Abdeckungszwang:** `arithmetic`, `harmonic` (Floor `1.0`), `lichess_volatility` (50/50 Volatilitäts- & Harmonisches Mittel) und `chesslab_experimental` (70/30) getrennt für Weiss & Schwarz inkl. expliziter Ausschlusszähler, `coverage_pct`, `is_complete_game` und `meets_min_moves`.
+  6. **Persistenz (`0003_phase3`):** `classification_runs`, `classifications`, `game_accuracies` mit Idempotenz über `(analysis_run_id, model_name, model_version, config_fingerprint)` und 100 % unveränderten Layer-1-Zeilen.
+  7. **Preflight-Präzisierung Cold-TT:** Die in Phase 2 berichtete 100 %-Cold-TT-Reproduzierbarkeit bezog sich auf exakt 5 Stellungen × 3 Wiederholungen über die 5 semantischen Felder `(best_move_uci, raw_score_cp, raw_score_mate, nodes, depth)` unter Ausschluss von `wall_time_ms`/`nps` und stellt keine allgemeine Qualitätsgarantie dar.

@@ -26,8 +26,8 @@ Das langfristige Erfolgskriterium ist nicht die Anzahl implementierter Features,
 
 ## Projektstatus
 
-- **Aktuelle Phase:** **Phase 2 – Stockfish Analysis Core (abgeschlossen, empirisch getestet & gebenchmarkt)**
-- **Nächste Phase:** Phase 3 – Classification & Accuracy (startet erst nach expliziter Freigabe)
+- **Aktuelle Phase:** **Phase 3 – Classification & Accuracy (abgeschlossen, deterministisch getestet & auf 5 Realpartien verglichen)**
+- **Nächste Phase:** Phase 4 – Benchmark & Validation (startet erst nach expliziter Freigabe)
 - **Umgebung:** Lokale Entwicklung auf macOS arm64 (Apple M5, 10 Kerne, 24 GB RAM, Python `3.12.13` in `.venv`, **Stockfish 19** `/opt/homebrew/bin/stockfish`, NNUE `nn-1a298aa575a0.nnue` eingebettet). Proxmox-Hardware-Audit bleibt vor produktiver Worker-Dimensionierung / Phase 6 offen.
 
 ### Ziel-Tech-Stack (Baseline)
@@ -71,7 +71,7 @@ chesslab/
 
 ---
 
-## Lokale CLI & Tests (Phase 1 & Phase 2)
+## Lokale CLI & Tests (Phase 1, Phase 2 & Phase 3)
 
 ```bash
 # Phase 1: Datenbank & Chess.com Sync
@@ -91,6 +91,15 @@ chesslab/
 .venv/bin/python -m chesslab.cli retry-failed
 .venv/bin/python -m chesslab.cli show-analysis --game-id 336 --limit-plies 10
 .venv/bin/python -m chesslab.cli benchmark --profiles quick,standard,deep --games-per-mode 1 --workers 2
+
+# Phase 3: Classification & Accuracy (Layer 2 rein auf gespeicherten Layer-1-Daten)
+.venv/bin/python -m chesslab.cli list-models
+.venv/bin/python -m chesslab.cli classify-game --game-id 336 --model model_d_hybrid
+.venv/bin/python -m chesslab.cli classify-games --models model_a_cpl,model_b_lichess,model_c_wdl,model_d_hybrid
+.venv/bin/python -m chesslab.cli compare-models --game-id 953
+.venv/bin/python -m chesslab.cli show-accuracy --game-id 953 --model model_d_hybrid
+.venv/bin/python -m chesslab.cli explain-classification --game-id 953 --ply 19 --model model_d_hybrid
+.venv/bin/python -m chesslab.cli list-uncertain --model model_d_hybrid
 
 # Automatisierte Tests (Standard: 100 % offline; Live-API & Stockfish explizit opt-in)
 .venv/bin/pytest -v

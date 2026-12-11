@@ -1,4 +1,4 @@
-"""Local CLI for ChessLab (Phase 1 Data Acquisition + Phase 2 Stockfish Analysis Core).
+"""Local CLI for ChessLab (Phase 1 Data Acquisition + Phase 2 Stockfish Analysis Core + Phase 3 Classification & Accuracy).
 
 Phase 1 Commands:
   db-init            Initialize / migrate SQLite (WAL) database via Alembic
@@ -17,6 +17,15 @@ Phase 2 Commands:
   retry-failed       Requeue failed analysis jobs
   show-analysis      Display stored Layer-1 evaluations for a game
   benchmark          Run bounded empirical Stockfish benchmark
+
+Phase 3 Commands:
+  list-models             List available Layer-2 evaluation models & config fingerprints
+  classify-game           Classify a single analyzed game using stored Layer-1 data
+  classify-games          Classify multiple analyzed games across one or more models
+  compare-models          Compare multiple evaluation models on the same game
+  show-accuracy           Show per-player game accuracy (all 4 methods + Chess.com ref)
+  explain-classification  Explain a single ply's classification with full provenance
+  list-uncertain          List uncertain or insufficient_data classifications
 """
 
 from __future__ import annotations
@@ -31,12 +40,20 @@ from sqlalchemy.orm import Session
 
 from chesslab.config import Settings, load_settings
 from chesslab.db.migrate import upgrade_database
-from chesslab.db.models import AnalysisRun, Evaluation
+from chesslab.db.models import AnalysisRun, ClassificationRun, Evaluation, Game, GameAccuracy
 from chesslab.db.session import create_db_engine, get_sqlite_pragmas
 from chesslab.engine.analyzer import analyze_game
 from chesslab.engine.benchmark import run_empirical_benchmark
 from chesslab.engine.profiles import AdaptiveConfig
 from chesslab.engine.uci_engine import StockfishEngine
+from chesslab.evaluation.classifier import (
+    classify_analyzed_games,
+    classify_game,
+    compare_models_for_game,
+    explain_move_classification,
+    list_uncertain_or_missing,
+)
+from chesslab.evaluation.models import list_evaluation_models
 from chesslab.ingestion.chesscom_client import ChessComClient
 from chesslab.ingestion.quality_report import build_import_status, build_quality_report
 from chesslab.ingestion.sync_service import SyncService
@@ -144,6 +161,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--games-per-mode", type=int, default=1)
     p_bench.add_argument("--workers", type=int, default=2)
 
+    # Phase 3: Classification & Accuracy commands
+    sub.add_parser("list-models", help="List available Layer-2 evaluation models")
+
+    p_cg = sub.add_parser("classify-game", help="Classify a single analyzed game")
+    p_cg.add_argument("--game-id", type=int, required=True)
+    p_cg.add_argument("--model", default="model_d_hybrid")
+    p_cg.add_argument("--analysis-run-id", type=int, default=None)
+    p_cg.add_argument("--enqueue-follow-up", action="store_true")
+
+    p_cgs = sub.add_parser("classify-games", help="Classify multiple analyzed games")
+    p_cgs.add_argument("--models", default="model_a_cpl,model_b_lichess,model_c_wdl,model_d_hybrid")
+    p_cgs.add_argument("--game-id", type=int, action="append", default=None)
+    p_cgs.add_argument("--limit", type=int, default=None)
+    p_cgs.add_argument("--enqueue-follow-up", action="store_true")
+
+    p_cmp = sub.add_parser("compare-models", help="Compare multiple models on the same game")
+    p_cmp.add_argument("--game-id", type=int, required=True)
+    p_cmp.add_argument("--models", default="model_a_cpl,model_b_lichess,model_c_wdl,model_d_hybrid")
+    p_cmp.add_argument("--analysis-run-id", type=int, default=None)
+
+    p_acc = sub.add_parser("show-accuracy", help="Show per-player accuracy for a classified game")
+    p_acc.add_argument("--game-id", type=int, required=True)
+    p_acc.add_argument("--model", default="model_d_hybrid")
+
+    p_exp = sub.add_parser("explain-classification", help="Explain classification of a single ply")
+    p_exp.add_argument("--game-id", type=int, required=True)
+    p_exp.add_argument("--ply", type=int, required=True)
+    p_exp.add_argument("--model", default="model_d_hybrid")
+    p_exp.add_argument("--classification-run-id", type=int, default=None)
+
+    p_unc = sub.add_parser("list-uncertain", help="List uncertain or insufficient_data classifications")
+    p_unc.add_argument("--game-id", type=int, default=None)
+    p_unc.add_argument("--model", default=None)
+    p_unc.add_argument("--limit", type=int, default=50)
+
     return parser
 
 
@@ -168,6 +220,23 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     settings = load_settings(env_file=args.env_file, overrides=overrides)
     configure_logging(level=settings.log_level, log_format=settings.log_format)
+
+    if args.command == "list-models":
+        models_out = [
+            {
+                "model_id": cfg.model_id,
+                "model_name": cfg.model_name,
+                "model_version": cfg.model_version,
+                "scale_type": cfg.scale_type,
+                "config_fingerprint": cfg.config_fingerprint,
+                "thresholds": cfg.thresholds,
+                "parameters": cfg.parameters,
+                "description": cfg.description,
+            }
+            for cfg in list_evaluation_models()
+        ]
+        print(json.dumps({"models": models_out}, indent=2, ensure_ascii=False))
+        return 0
 
     if args.command == "engine-info":
         with StockfishEngine(
@@ -419,6 +488,139 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 print(json.dumps(summary.to_dict(), indent=2, ensure_ascii=False))
                 return 0 if summary.status == "completed" else 1
+
+        if args.command == "classify-game":
+            summary = classify_game(
+                engine,
+                args.game_id,
+                model_name=args.model,
+                analysis_run_id=args.analysis_run_id,
+                enqueue_follow_up=args.enqueue_follow_up,
+            )
+            print(json.dumps(summary.to_dict(), indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "classify-games":
+            model_list = [m.strip() for m in args.models.split(",") if m.strip()]
+            summaries = classify_analyzed_games(
+                engine,
+                model_names=model_list,
+                game_ids=args.game_id,
+                limit=args.limit,
+                enqueue_follow_up=args.enqueue_follow_up,
+            )
+            print(
+                json.dumps(
+                    {"count": len(summaries), "runs": [s.to_dict() for s in summaries]},
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+
+        if args.command == "compare-models":
+            model_list = [m.strip() for m in args.models.split(",") if m.strip()]
+            report = compare_models_for_game(
+                engine,
+                args.game_id,
+                model_names=model_list,
+                analysis_run_id=args.analysis_run_id,
+            )
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "show-accuracy":
+            with Session(engine) as session:
+                game = session.get(Game, args.game_id)
+                if game is None:
+                    print(json.dumps({"error": f"Game id={args.game_id} not found"}, indent=2))
+                    return 1
+                crun = session.scalar(
+                    select(ClassificationRun)
+                    .where(
+                        ClassificationRun.game_id == args.game_id,
+                        ClassificationRun.model_name == args.model,
+                    )
+                    .order_by(ClassificationRun.id.desc())
+                )
+                if crun is None:
+                    print(
+                        json.dumps(
+                            {
+                                "error": (
+                                    f"No ClassificationRun for game_id={args.game_id}, "
+                                    f"model={args.model!r}. Run classify-game first."
+                                )
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 1
+                accs = list(
+                    session.scalars(
+                        select(GameAccuracy)
+                        .where(GameAccuracy.classification_run_id == crun.id)
+                        .order_by(GameAccuracy.side.asc(), GameAccuracy.aggregation_method.asc())
+                    )
+                )
+                out = {
+                    "game_id": game.id,
+                    "classification_run_id": crun.id,
+                    "analysis_run_id": crun.analysis_run_id,
+                    "model": f"{crun.model_name}@{crun.model_version}",
+                    "status": crun.status,
+                    "is_complete_game": crun.is_complete_game,
+                    "coverage_pct": crun.coverage_pct,
+                    "chesscom_accuracy_reference": (
+                        {
+                            "white": game.chesscom_accuracy_white,
+                            "black": game.chesscom_accuracy_black,
+                        }
+                        if game.chesscom_accuracy_white is not None
+                        or game.chesscom_accuracy_black is not None
+                        else None
+                    ),
+                    "accuracies": [
+                        {
+                            "side": a.side,
+                            "aggregation_method": a.aggregation_method,
+                            "accuracy_value": a.accuracy_value,
+                            "included_plies": a.included_plies,
+                            "excluded_forced_plies": a.excluded_forced_plies,
+                            "excluded_book_plies": a.excluded_book_plies,
+                            "excluded_uncertain_plies": a.excluded_uncertain_plies,
+                            "excluded_insufficient_plies": a.excluded_insufficient_plies,
+                            "mate_plies": a.mate_plies,
+                            "coverage_pct": a.coverage_pct,
+                            "is_complete_game": a.is_complete_game,
+                            "meets_min_moves": a.meets_min_moves,
+                        }
+                        for a in accs
+                    ],
+                }
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "explain-classification":
+            explanation = explain_move_classification(
+                engine,
+                args.game_id,
+                args.ply,
+                model_name=args.model,
+                classification_run_id=args.classification_run_id,
+            )
+            print(json.dumps(explanation, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "list-uncertain":
+            items = list_uncertain_or_missing(
+                engine,
+                game_id=args.game_id,
+                model_name=args.model,
+                limit=args.limit,
+            )
+            print(json.dumps({"count": len(items), "items": items}, indent=2, ensure_ascii=False))
+            return 0
 
         return 2
     finally:

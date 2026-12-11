@@ -150,8 +150,9 @@ def _upsert_sync_state(
     import_complete: bool,
     synced: bool,
     error: str | None = None,
+    now_iso: str | None = None,
 ) -> SyncState:
-    now = utc_now_iso()
+    now = now_iso or utc_now_iso()
     row = _get_sync_state(session, player_id, resource_type, resource_key)
     if row is None:
         row = SyncState(
@@ -195,6 +196,9 @@ class SyncService:
         self._now = now_fn or (lambda: datetime.now(timezone.utc))
         # Optional test hook invoked inside the archive transaction before ETag commit
         self._after_archive_games_hook = after_archive_games_hook
+
+    def _now_iso(self) -> str:
+        return self._now().strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def fetch_profile_and_stats(
         self,
@@ -655,7 +659,7 @@ class SyncService:
                             )
                         else:
                             existing_state.last_error = str(exc)
-                            existing_state.last_revalidated_at_utc = utc_now_iso()
+                            existing_state.last_revalidated_at_utc = self._now_iso()
                     continue
 
                 if resp.not_modified:
@@ -666,7 +670,7 @@ class SyncService:
                         )
                         if existing_state is not None:
                             existing_state.last_http_status = 304
-                            existing_state.last_revalidated_at_utc = utc_now_iso()
+                            existing_state.last_revalidated_at_utc = self._now_iso()
                             existing_state.last_error = None
                             if resp.etag:
                                 existing_state.etag = resp.etag
@@ -983,6 +987,7 @@ class SyncService:
                 import_complete=True,
                 synced=True,
                 error=None,
+                now_iso=self._now_iso(),
             )
 
         # Transaction committed durably: apply deltas to summary
