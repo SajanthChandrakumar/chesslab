@@ -26,8 +26,8 @@ Das langfristige Erfolgskriterium ist nicht die Anzahl implementierter Features,
 
 ## Projektstatus
 
-- **Aktuelle Phase:** **Phase 4 – Benchmark & Validation (abgeschlossen, auf unabhängigem Hold-out validiert & `PRODUCTION_CONFIG_V1` eingefroren)**
-- **Nächste Phase:** Phase 5 – Game Review (startet erst nach expliziter Freigabe)
+- **Aktuelle Phase:** **Phase 5 – Game Review Interface (abgeschlossen & im Browser auf Desktop + Mobile abgenommen)**
+- **Nächste Phase:** Phase 6 – Proxmox Deployment (startet erst nach expliziter Freigabe & Ziel-VM-Audit)
 - **Umgebung:** Lokale Entwicklung auf macOS arm64 (Apple M5, 10 Kerne, 24 GB RAM, Python `3.12.13` in `.venv`, **Stockfish 19** `/opt/homebrew/bin/stockfish`, NNUE `nn-1a298aa575a0.nnue` eingebettet). Proxmox-Hardware-Audit bleibt vor produktiver Worker-Dimensionierung / Phase 6 offen.
 
 ### Ziel-Tech-Stack (Baseline)
@@ -105,6 +105,11 @@ chesslab/
 .venv/bin/python -m chesslab.cli benchmark-dataset --seed 20261212
 .venv/bin/python -m chesslab.cli benchmark-curated --model model_d_hybrid
 .venv/bin/python -m chesslab.cli show-production-config
+
+# Phase 5: Lokale Webanwendung (FastAPI + React/Vite + optionaler Worker)
+./scripts/dev.sh            # UI: http://127.0.0.1:5173 · API: http://127.0.0.1:8000/api/v1/health
+./scripts/dev.sh --worker   # inkl. lokalem Stockfish-Worker-Pool (2 Worker)
+npm --prefix frontend test && npm --prefix frontend run build
 
 # Automatisierte Tests (Standard: 100 % offline; Live-API & Stockfish explizit opt-in)
 .venv/bin/pytest -v

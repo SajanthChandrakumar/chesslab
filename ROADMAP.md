@@ -93,16 +93,17 @@ Die Entwicklung erfolgt strikt phasenweise mit messbaren Abnahmekriterien (GO/NO
 
 ---
 
-## Phase 5 – Game Review
+## Phase 5 – Game Review *(Status: Abgeschlossen & im Browser abgenommen)*
 
 **Ziel:** Verständliche, schnelle, selbst gehostete Game-Review-Oberfläche (React + TypeScript + FastAPI).
 
 - **Liefergegenstände:**
-  - FastAPI-REST-Endpunkte für Partieliste, Spielanalyse, Zugdetails, Filter und Analyse-Job-Steuerung
-  - Interaktives Schachbrett (eigene bzw. frei lizenzierte Assets — keine Chess.com-Markenassets), Evaluation Bar, Bewertungsverlauf, Zugliste, Varianten-Explorer, belegbare Fehlererklärungen und Zeitmanagement-Ansicht
-- **Abnahmekriterien:**
-  - End-to-End-Review einer realen `sajanthinio`-Partie ohne externe Dienste
-  - Konsistente Weiss-/Schwarz-Perspektive über Brett, Balken, Graph und Erklärungstext
+  - [x] Versionierte FastAPI-REST-API (`/api/v1`: Health, Overview, Rating-Verlauf, paginierte & gefilterte Partiehistorie, vollständige Game Review mit `eval_before`/`eval_after`-Trennung & deterministischen Erklärungen, nicht-blockierende Analyse-/Bulk-/Deep-Analyse-Jobs, Retry & Sync)
+  - [x] React-19-/TypeScript-/Vite-Frontend (`OverviewPage`, `GamesPage`, `GameReviewPage`, `JobsPage`) mit eigenem Clean-Room SVG-Schachbrett (`chess.js` `BSD-2-Clause`), EvalBar, interaktivem Evaluationsgraph, abspielbaren Engine-Varianten, Blunder-/Mistake-Sprüngen, Zeitmanagement und kontrolliertem Job-Polling
+  - [x] Lokales Startskript (`scripts/dev.sh`), `74` Backend-Tests (`pytest`), `6` Frontend-Tests (`vitest`), `vite build` und echte End-to-End-Browser-Abnahme (Desktop `1440×900` + Mobile `390×844` + Screenshots, 0 Console-/Network-Errors)
+- **Verifizierte Abnahmekriterien (`2026-12-12`):**
+  - [x] End-to-End-Review einer realen `sajanthinio`-Partie (`#953`) lokal gegen `data/chesslab.db` inkl. Zugnavigation, Blunder-Sprung, Brettdrehung, Engine-Variante & Rückkehr zur Originalpartie
+  - [x] Konsistente Weiss-/Schwarz-Perspektive über Brett, Balken, Graph und evidenzbasierte Erklärung; fehlende Engine-Daten werden als `n/a`/Lücke statt `0.00` dargestellt
 
 ---
 
