@@ -134,3 +134,30 @@ Dieses Protokoll trennt strikt zwischen **bestätigten Fakten**, **getroffenen B
   5. **4 Accuracy-Aggregationen & Abdeckungszwang:** `arithmetic`, `harmonic` (Floor `1.0`), `lichess_volatility` (50/50 Volatilitäts- & Harmonisches Mittel) und `chesslab_experimental` (70/30) getrennt für Weiss & Schwarz inkl. expliziter Ausschlusszähler, `coverage_pct`, `is_complete_game` und `meets_min_moves`.
   6. **Persistenz (`0003_phase3`):** `classification_runs`, `classifications`, `game_accuracies` mit Idempotenz über `(analysis_run_id, model_name, model_version, config_fingerprint)` und 100 % unveränderten Layer-1-Zeilen.
   7. **Preflight-Präzisierung Cold-TT:** Die in Phase 2 berichtete 100 %-Cold-TT-Reproduzierbarkeit bezog sich auf exakt 5 Stellungen × 3 Wiederholungen über die 5 semantischen Felder `(best_move_uci, raw_score_cp, raw_score_mate, nodes, depth)` unter Ausschluss von `wall_time_ms`/`nps` und stellt keine allgemeine Qualitätsgarantie dar.
+
+---
+
+## ADR-012: Vorläufige Proxmox-Zielkonfiguration auf HP ProDesk 400 G5 MT
+
+- **Datum:** 2026-12-12
+- **Status:** Vorgeschlagen / Vorläufig (gültig als Planungs-Baseline bis zum empirischen Ziel-VM-Audit vor Phase 6)
+- **Kontext:** Die Proxmox-Homeserver-Hardware ist nun als **HP ProDesk 400 G5 MT** (`Intel Core i5-8500`, 6C/6T, AVX2, `16 GB` DDR4 RAM mit Upgrade-Option auf `32 GB`, `256 GB` SSD + `1 TB` HDD) identifiziert. Auf dem Host sollen langfristig **ChessLab**, **Polar** und ggf. **Jarvis** gemeinsam betrieben werden.
+- **Entscheidung (vorläufig, nicht final produktionsvalidiert):**
+  1. **Isolation:** Dedizierte Linux-VM mit Docker Compose (kein Vermischen mit Polar/Jarvis).
+  2. **Vorläufige VM-Dimensionierung:** `4` vCPUs, `4 GB` RAM, `40 GB` SSD-Speicher, konfigurierbare CPU- und RAM-Limits auf VM- und Container-Ebene.
+  3. **Vorläufige Stockfish-Konfiguration:** `3` parallele Stockfish-19-Prozesse (`x86-64-avx2`-Build, `Threads = 1`, `Hash = 64 MB` pro Prozess), sodass innerhalb der VM `1` vCPU für OS/API/SQLite frei bleibt und auf dem 6-Kern-Host Headroom für Polar/Proxmox bestehen bleibt.
+  4. **Storage-Trennung:** SQLite-WAL-Datenbank auf der SSD; WAL-sichere Backups (`VACUUM INTO` / `.backup`) auf der zusätzlichen `1 TB` HDD.
+- **Offene Verifikation vor Produktivbetrieb (Phase 6):** Tatsächliche Proxmox-Host-Auslastung unter Co-Tenancy, in der Ziel-VM effektiv durchgereichte CPU-Flags (Proxmox CPU-Typ `host` für `avx2`), und empirische Stockfish-19-NPS-/Skalierungsmessung innerhalb der Ziel-VM. Kein produktives Deployment vor Phase 6.
+
+---
+
+## ADR-013: Phase 4 – Empirische Auswahl der ChessLab Production Evaluation Configuration V1 (`chesslab_prod_eval_v1`)
+
+- **Datum:** 2026-12-12
+- **Status:** Eingefroren (`frozen_v1_experimental_accuracy`)
+- **Kontext:** Auswahl des produktiven V1-Bewertungsmodells und Suchprofils auf Basis des reproduzierbaren, anti-leakage-geprüften Benchmark-Datensatzes (`benchmarks/manifests/dataset_v1_manifest.json`, `manifest_sha256=4c2e167e...`, `90` Kalibrierung / `60` Hold-out, `0` Game-ID-Overlap, `0` Exploratory-in-Hold-out, `0` Critical-EPD-Overlap), eines 15-Partien-Kalibrierungs-Pilots (`578` Halbzüge), eines stratifizierten 10M-Nodes-Validation-Oracles (`24` Positionen inkl. `10` quiet), `17` kuratierter Sonderfall-Stellungen und eines unabhängigen 15-Partien-Hold-out-Tests (`663` Halbzüge, `30` Chess.com-Referenzwerte).
+- **Entscheidung (`backend/chesslab/evaluation/production_v1.py`):**
+  1. **Engine & Suchprofil:** Stockfish 19 (`Threads=1`, `Hash=64 MB`, `UCI_ShowWDL=true`, `ucinewgame`, Paired Root), Basisprofil `quick` (`100k` Nodes) + selektive instabilitätsgetriebene Eskalation auf `standard` (`500k` Nodes, MultiPV=2, `max_escalations=1`) nur bei echten Instabilitäten (`root_contradiction`, `bound_score`, `time_capped`, `negative_eval_loss`, `mate_transition`, `depth < 10`) — keine blinde Eskalation auf jeden 150cp-Blunder (spart ~10× Rechenzeit gegenüber pauschaler Blunder-Eskalation bei `91.7 %` Equivalent-or-Best vs. 10M-Oracle).
+  2. **Move-Classification-Modell:** `model_d_hybrid@v1` (Lichess Win% mit `±1000 cp` Clamp + Chess.com-inspirierte Schwellen `<2 / <5 / <10 / <20 / >=20 pp` + Sättigungs-CP-Guard `250/500 cp`, der auf nur `3/578` Pilot-Zügen bei echten 389–821cp-Verlusten auslöste). Auf dem unabhängigen Hold-out: höchstes Macro-F1 (`0.7288`), **Blunder Precision `94.2 %`** (Ziel `>= 90 %` erreicht), **Blunder Recall `95.6 %`** (Ziel `>= 95 %` erreicht), **Uncertain `0.75 %`** (Ziel `< 5 %` erreicht), `100 %` legale PVs und `17/17 (100 %)` kuratierte Sonderfälle.
+  3. **Accuracy-Aggregation (experimentell):** Primär `harmonic` mit `harmonic_floor = 10.0` (Hold-out `MAE = 7.02 pp`, `RMSE = 8.62 pp`, nahezu verzerrungsfreier `Bias = +0.60 pp`), sekundär `lichess_volatility` (`floor = 5.0`, `MAE = 6.92 pp`, `Bias = +4.84 pp`). Das Ziel `Accuracy MAE <= 5.0 pp` gegen Chess.com wird gesamt bewusst **nicht** durch Overfitting erzwungen und ehrlich als nicht erreicht ausgewiesen.
+  4. **Mindestabdeckung:** `coverage_pct >= 95.0 %`, `min_evaluable_moves = 3` je Spieler.

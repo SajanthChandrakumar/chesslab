@@ -1,0 +1,190 @@
+{
+  "fixture_version": "curated_positions_v1",
+  "description": "Independently annotated, board-verified chess positions for non-circular Phase 4 validation (mates, induced stalemate, 6 sacrifice categories, great, forced, book-blunder-guard, simultaneous miss+blunder).",
+  "cases": [
+    {
+      "id": "mate_exec_m1_fools",
+      "group": "mate",
+      "description": "Executed Mate-in-1 (Qh4#)",
+      "fen_before": "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+      "played_uci": "d8h4",
+      "free_eval": {"best_move_uci": "d8h4", "score_type": "mate", "mover_mate": 1, "raw_wdl": [1000, 0, 0]},
+      "expected_basic_quality": "best",
+      "expected_flags": {}
+    },
+    {
+      "id": "mate_backrank_m2_found",
+      "group": "mate",
+      "description": "Back-rank forced Mate-in-2 found (Re8+)",
+      "fen_before": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+      "played_uci": "e1e8",
+      "free_eval": {"best_move_uci": "e1e8", "score_type": "mate", "mover_mate": 1, "raw_wdl": [1000, 0, 0]},
+      "expected_basic_quality": "best",
+      "expected_flags": {}
+    },
+    {
+      "id": "mate_missed_to_equal",
+      "group": "mate",
+      "description": "Attacker misses forced M+2 and drops to +50 cp -> blunder + missed_mate",
+      "fen_before": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+      "played_uci": "g1f1",
+      "free_eval": {"best_move_uci": "e1e8", "score_type": "mate", "mover_mate": 1, "raw_wdl": [1000, 0, 0]},
+      "played_eval": {"best_move_uci": "g1f1", "score_type": "cp", "mover_cp": 50, "raw_wdl": [200, 650, 150]},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"missed_mate": true}
+    },
+    {
+      "id": "mate_allowed_from_equal",
+      "group": "mate",
+      "description": "Defender allows forced M-1 from +30 cp -> blunder + allows_mate",
+      "fen_before": "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2",
+      "played_uci": "g2g4",
+      "free_eval": {"best_move_uci": "e2e4", "score_type": "cp", "mover_cp": 30, "raw_wdl": [220, 620, 160]},
+      "played_eval": {"best_move_uci": "g2g4", "score_type": "mate", "mover_mate": -1, "raw_wdl": [0, 0, 1000]},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"allows_mate": true}
+    },
+    {
+      "id": "mate_sign_flip_win_to_loss",
+      "group": "mate",
+      "description": "Mate sign flip (+M2 -> -M1) -> blunder + missed_mate + allows_mate",
+      "fen_before": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+      "played_uci": "g1h1",
+      "free_eval": {"best_move_uci": "e1e8", "score_type": "mate", "mover_mate": 1, "raw_wdl": [1000, 0, 0]},
+      "played_eval": {"best_move_uci": "g1h1", "score_type": "mate", "mover_mate": -1, "raw_wdl": [0, 0, 1000]},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"missed_mate": true, "allows_mate": true}
+    },
+    {
+      "id": "induced_stalemate_from_winning",
+      "group": "terminal_draw",
+      "description": "White blunders into stalemate (Qg6) when winning -> blunder",
+      "fen_before": "7k/5Q2/5K2/8/8/8/8/8 w - - 0 1",
+      "played_uci": "f7g6",
+      "free_eval": {"best_move_uci": "f7g7", "score_type": "mate", "mover_mate": 1, "raw_wdl": [1000, 0, 0]},
+      "played_eval": {"best_move_uci": "f7g6", "score_type": "cp", "mover_cp": 0, "raw_wdl": [0, 1000, 0]},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"missed_mate": true}
+    },
+    {
+      "id": "induced_stalemate_rescue_from_lost",
+      "group": "terminal_draw",
+      "description": "Move induces stalemate (Qg6) to rescue a lost position -> best",
+      "fen_before": "7k/5Q2/5K2/8/8/8/8/8 w - - 0 1",
+      "played_uci": "f7g6",
+      "free_eval": {"best_move_uci": "f7g6", "score_type": "cp", "mover_cp": -400, "raw_wdl": [10, 40, 950]},
+      "played_eval": {"best_move_uci": "f7g6", "score_type": "cp", "mover_cp": 0, "raw_wdl": [0, 1000, 0]},
+      "expected_basic_quality": "best",
+      "expected_flags": {}
+    },
+    {
+      "id": "sac_1_sound_greek_gift",
+      "group": "sacrifice",
+      "description": "Sound piece sacrifice (Greek Gift Bxh7+) -> brilliant_candidate=True, sacrifice=True",
+      "fen_before": "r1bq1rk1/ppp2ppp/2n1pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8",
+      "played_uci": "d3h7",
+      "free_eval": {"best_move_uci": "d3h7", "score_type": "cp", "mover_cp": 220, "raw_wdl": [650, 300, 50], "pv_uci": "d3h7 g8h7 f3g5 h7g8"},
+      "multipv2_eval": {"best_move_uci": "b1d2", "score_type": "cp", "mover_cp": 20, "raw_wdl": [220, 620, 160]},
+      "expected_basic_quality": "best",
+      "expected_flags": {"sacrifice": true, "brilliant_candidate": true}
+    },
+    {
+      "id": "sac_2_unsound_blunder_sacrifice",
+      "group": "sacrifice",
+      "description": "Unsound sacrifice without compensation (Nf3xe5 blunder) -> blunder, brilliant_candidate=False",
+      "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+      "played_uci": "f3e5",
+      "free_eval": {"best_move_uci": "f1b5", "score_type": "cp", "mover_cp": 35, "raw_wdl": [250, 600, 150]},
+      "played_eval": {"best_move_uci": "f3e5", "score_type": "cp", "mover_cp": -320, "raw_wdl": [30, 120, 850], "pv_uci": "f3e5 c6e5"},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"brilliant_candidate": false}
+    },
+    {
+      "id": "sac_3_normal_equal_exchange",
+      "group": "sacrifice",
+      "description": "Normal equal exchange (Bxc6 dxc6) -> NOT brilliant, NOT sacrifice",
+      "fen_before": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 3",
+      "played_uci": "b5c6",
+      "free_eval": {"best_move_uci": "b5c6", "score_type": "cp", "mover_cp": 30, "raw_wdl": [240, 610, 150], "pv_uci": "b5c6 d7c6"},
+      "expected_basic_quality": "best",
+      "expected_flags": {"sacrifice": false, "brilliant_candidate": false}
+    },
+    {
+      "id": "sac_4_immediate_tactical_recovery",
+      "group": "sacrifice",
+      "description": "Immediate material recovery in PV (Nxe5 Nxe5 d4 regaining piece) -> NOT brilliant",
+      "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 3",
+      "played_uci": "c4f7",
+      "free_eval": {"best_move_uci": "c4f7", "score_type": "cp", "mover_cp": 150, "raw_wdl": [500, 400, 100], "pv_uci": "c4f7 e8f7 f3e5"},
+      "expected_basic_quality": "best",
+      "expected_flags": {"brilliant_candidate": false}
+    },
+    {
+      "id": "sac_5_unnecessary_in_crushing_position",
+      "group": "sacrifice",
+      "description": "Unnecessary sacrifice when already trivially crushing (+950 cp >= 95%) -> brilliant_candidate=False",
+      "fen_before": "r1bq1rk1/ppp2ppp/2n1pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8",
+      "played_uci": "d3h7",
+      "free_eval": {"best_move_uci": "d3h7", "score_type": "cp", "mover_cp": 950, "raw_wdl": [995, 5, 0], "pv_uci": "d3h7 g8h7 f3g5 h7g8"},
+      "multipv2_eval": {"best_move_uci": "b1d2", "score_type": "cp", "mover_cp": 900, "raw_wdl": [990, 10, 0]},
+      "expected_basic_quality": "best",
+      "expected_flags": {"brilliant_candidate": false}
+    },
+    {
+      "id": "sac_6_pawn_move_not_brilliant",
+      "group": "sacrifice",
+      "description": "Pawn offer (d2d4) is never classified as piece sacrifice / brilliant",
+      "fen_before": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "played_uci": "d2d4",
+      "free_eval": {"best_move_uci": "d2d4", "score_type": "cp", "mover_cp": 35, "raw_wdl": [250, 600, 150]},
+      "expected_basic_quality": "best",
+      "expected_flags": {"sacrifice": false, "brilliant_candidate": false}
+    },
+    {
+      "id": "great_only_good_move_multipv2",
+      "group": "special",
+      "description": "Only good move proven by MultiPV=2 gap (27 pp) -> great_candidate=True",
+      "fen_before": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "played_uci": "e2e4",
+      "free_eval": {"best_move_uci": "e2e4", "score_type": "cp", "mover_cp": 200, "raw_wdl": [600, 320, 80]},
+      "multipv2_eval": {"best_move_uci": "d2d4", "score_type": "cp", "mover_cp": -100, "raw_wdl": [150, 420, 430]},
+      "expected_basic_quality": "best",
+      "expected_flags": {"great_candidate": true, "only_good_move": true}
+    },
+    {
+      "id": "forced_single_legal_move",
+      "group": "special",
+      "description": "Only 1 legal move (Kh1-g1) -> forced",
+      "fen_before": "7k/8/8/8/8/8/5r2/7K w - - 0 1",
+      "played_uci": "h1g1",
+      "free_eval": {"best_move_uci": "h1g1", "score_type": "cp", "mover_cp": -500, "raw_wdl": [0, 20, 980]},
+      "expected_basic_quality": "forced",
+      "expected_flags": {"only_legal_move": true}
+    },
+    {
+      "id": "book_blunder_guard_fools_setup",
+      "group": "book",
+      "description": "Bad opening move matching book EPD (2.g4 allowing Qh4#) -> blunder, book_move=False",
+      "fen_before": "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2",
+      "played_uci": "g2g4",
+      "in_book": true,
+      "prev_was_book": true,
+      "free_eval": {"best_move_uci": "e2e4", "score_type": "cp", "mover_cp": 0, "raw_wdl": [200, 600, 200]},
+      "played_eval": {"best_move_uci": "g2g4", "score_type": "mate", "mover_mate": -1, "raw_wdl": [0, 0, 1000]},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"book_move": false, "allows_mate": true}
+    },
+    {
+      "id": "miss_and_blunder_simultaneous",
+      "group": "special",
+      "description": "Missed winning opportunity + blunder simultaneously",
+      "fen_before": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "played_uci": "a2a3",
+      "prev_opp_loss_pp": 18.0,
+      "free_eval": {"best_move_uci": "e2e4", "score_type": "cp", "mover_cp": 320, "raw_wdl": [780, 180, 40]},
+      "played_eval": {"best_move_uci": "a2a3", "score_type": "cp", "mover_cp": -180, "raw_wdl": [120, 330, 550]},
+      "expected_basic_quality": "blunder",
+      "expected_flags": {"missed_win": true}
+    }
+  ]
+}

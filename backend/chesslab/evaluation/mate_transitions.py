@@ -20,6 +20,8 @@ Transition types:
 
 from __future__ import annotations
 
+import chess
+
 from chesslab.evaluation.types import EvalSnapshot, MateTransitionResult, PlyContext
 
 MATE_MATRIX_VERSION = "mate_matrix_v1"
@@ -44,6 +46,21 @@ def apply_severity_floor(category: str, floor_category: str | None) -> str:
     if QUALITY_SEVERITY[category] < QUALITY_SEVERITY[floor_category]:
         return floor_category
     return category
+
+
+def _detect_induced_automatic_draw(fen_after: str) -> str | None:
+    """Detect whether the board position *after* the played move is an automatic terminal draw."""
+    try:
+        board = chess.Board(fen_after)
+    except ValueError:
+        return None
+    if board.is_stalemate():
+        return "stalemate"
+    if board.is_insufficient_material():
+        return "insufficient_material"
+    if board.is_seventyfive_moves():
+        return "seventyfive_moves"
+    return None
 
 
 def _score_kind(ev: EvalSnapshot | None) -> str:
@@ -131,6 +148,77 @@ def evaluate_mate_transition(
             max_category=None,
             rationale="Missing free root evaluation.",
         )
+
+    # Case 11b: Move directly induces an automatic terminal draw (stalemate, insufficient material, 75-move)
+    induced_draw_reason = _detect_induced_automatic_draw(ctx.fen_after)
+    if induced_draw_reason is not None and free is not None:
+        if free_kind == "positive_mate":
+            return MateTransitionResult(
+                matrix_version=MATE_MATRIX_VERSION,
+                transition_type="terminal_draw",
+                override_category="blunder",
+                min_severity_category="blunder",
+                max_category="blunder",
+                missed_mate=True,
+                override_accuracy=0.0,
+                rationale=(
+                    f"Move induced automatic draw ({induced_draw_reason}) when forced mate "
+                    f"M+{free.mover_score_mate} was available."
+                ),
+            )
+        if free_kind == "negative_mate":
+            return MateTransitionResult(
+                matrix_version=MATE_MATRIX_VERSION,
+                transition_type="terminal_draw",
+                override_category="best",
+                min_severity_category=None,
+                max_category="best",
+                override_accuracy=100.0,
+                rationale=(
+                    f"Move induced automatic draw ({induced_draw_reason}), escaping forced "
+                    f"mate M{free.mover_score_mate}."
+                ),
+            )
+        if free_kind == "cp" and free.mover_score_cp is not None:
+            best_cp = free.mover_score_cp
+            if best_cp >= 300:
+                return MateTransitionResult(
+                    matrix_version=MATE_MATRIX_VERSION,
+                    transition_type="terminal_draw",
+                    override_category="blunder",
+                    min_severity_category="blunder",
+                    max_category="blunder",
+                    override_accuracy=15.0,
+                    rationale=(
+                        f"Move induced automatic draw ({induced_draw_reason}) from winning "
+                        f"position ({best_cp:+d} cp >= +300 cp)."
+                    ),
+                )
+            if best_cp >= 100:
+                return MateTransitionResult(
+                    matrix_version=MATE_MATRIX_VERSION,
+                    transition_type="terminal_draw",
+                    override_category="mistake",
+                    min_severity_category="mistake",
+                    max_category="mistake",
+                    override_accuracy=55.0,
+                    rationale=(
+                        f"Move induced automatic draw ({induced_draw_reason}) from advantageous "
+                        f"position ({best_cp:+d} cp)."
+                    ),
+                )
+            return MateTransitionResult(
+                matrix_version=MATE_MATRIX_VERSION,
+                transition_type="terminal_draw",
+                override_category="best",
+                min_severity_category=None,
+                max_category="best",
+                override_accuracy=100.0,
+                rationale=(
+                    f"Move induced automatic draw ({induced_draw_reason}) from equal or worse "
+                    f"position ({best_cp:+d} cp)."
+                ),
+            )
 
     # When played_move == best_move (or single legal move where no restricted search was run),
     # the played evaluation is identical to the free root evaluation.

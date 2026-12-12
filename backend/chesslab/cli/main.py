@@ -38,6 +38,8 @@ from typing import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from chesslab.benchmark.dataset import build_benchmark_dataset_manifest
+from chesslab.benchmark.runner import evaluate_curated_fixtures
 from chesslab.config import Settings, load_settings
 from chesslab.db.migrate import upgrade_database
 from chesslab.db.models import AnalysisRun, ClassificationRun, Evaluation, Game, GameAccuracy
@@ -53,7 +55,8 @@ from chesslab.evaluation.classifier import (
     explain_move_classification,
     list_uncertain_or_missing,
 )
-from chesslab.evaluation.models import list_evaluation_models
+from chesslab.evaluation.models import get_evaluation_model, list_evaluation_models
+from chesslab.evaluation.production_v1 import PRODUCTION_CONFIG_V1
 from chesslab.ingestion.chesscom_client import ChessComClient
 from chesslab.ingestion.quality_report import build_import_status, build_quality_report
 from chesslab.ingestion.sync_service import SyncService
@@ -196,6 +199,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_unc.add_argument("--model", default=None)
     p_unc.add_argument("--limit", type=int, default=50)
 
+    # Phase 4: Benchmark & Validation commands
+    p_bds = sub.add_parser("benchmark-dataset", help="Generate versioned anti-leakage benchmark dataset manifest")
+    p_bds.add_argument("--seed", type=int, default=20261212)
+    p_bds.add_argument("--output", default="benchmarks/manifests/dataset_v1_manifest.json")
+
+    p_bcur = sub.add_parser("benchmark-curated", help="Run non-circular validation on curated test positions")
+    p_bcur.add_argument("--fixture", default="benchmarks/fixtures/curated_positions_v1.json")
+    p_bcur.add_argument("--model", default="model_d_hybrid")
+
+    sub.add_parser("show-production-config", help="Show frozen Production Evaluation Config V1")
+
     return parser
 
 
@@ -220,6 +234,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     settings = load_settings(env_file=args.env_file, overrides=overrides)
     configure_logging(level=settings.log_level, log_format=settings.log_format)
+
+    if args.command == "show-production-config":
+        print(json.dumps(PRODUCTION_CONFIG_V1.to_dict(), indent=2, ensure_ascii=False))
+        return 0
+
+    if args.command == "benchmark-curated":
+        from pathlib import Path
+
+        res = evaluate_curated_fixtures(Path(args.fixture), get_evaluation_model(args.model))
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res["passed_cases"] == res["total_cases"] else 1
 
     if args.command == "list-models":
         models_out = [
@@ -610,6 +635,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 classification_run_id=args.classification_run_id,
             )
             print(json.dumps(explanation, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "benchmark-dataset":
+            from pathlib import Path
+
+            manifest = build_benchmark_dataset_manifest(
+                engine,
+                seed=args.seed,
+                output_path=Path(args.output) if args.output else None,
+            )
+            print(
+                json.dumps(
+                    {
+                        "manifest_sha256": manifest["manifest_sha256"],
+                        "output": args.output,
+                        "anti_leakage": manifest["anti_leakage"],
+                        "splits": manifest["splits"],
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
             return 0
 
         if args.command == "list-uncertain":

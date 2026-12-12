@@ -16,11 +16,34 @@ Dieses Dokument beschreibt das lokale Entwicklungs-Setup (macOS) und das Zielbil
 
 ---
 
-## 2. Proxmox-Zielumgebung & Vorbereitung (Phase 2)
+## 2. Proxmox-Zielumgebung & vorläufige Zielkonfiguration
 
-ChessLab läuft **völlig unabhängig** von anderen Projekten in einer eigenen Proxmox-VM (empfohlen für saubere Docker-Isolation) oder einem dedizierten LXC-Container. **Ohne Hardware-Audit auf der Ziel-VM werden keine festen Proxmox-Performance-Zusagen getroffen.**
+ChessLab läuft **völlig unabhängig** von anderen Projekten in einer eigenen Linux-VM mit Docker Compose. Auf demselben Proxmox-Host sollen langfristig neben **ChessLab** auch **Polar** und gegebenenfalls **Jarvis** betrieben werden — strikte Ressourcenlimits sind daher Pflicht.
 
-### 2.1 Verbindliche Hardware-Audit-Checkliste (vor produktiver Worker-Dimensionierung / Phase 6)
+### 2.0 Identifizierte Host-Hardware & vorläufige ChessLab-Zielkonfiguration *(Stand `2026-12-12`)*
+
+**Bestätigte Proxmox-Host-Hardware:**
+- **Modell:** HP ProDesk 400 G5 MT
+- **CPU:** Intel Core i5-8500 (`6` physische Kerne / `6` Threads, `AVX2`-Unterstützung)
+- **RAM:** `16 GB` DDR4 RAM *(Upgrade auf `32 GB` möglich)*
+- **Storage:** `256 GB` SSD + `1 TB` zusätzliche HDD
+- **Co-Tenancy (langfristig):** ChessLab, Polar und ggf. Jarvis
+
+**Vorläufige ChessLab-VM-Zielkonfiguration *(noch keine verbindlich validierten Produktionsparameter!)*:**
+- **Laufzeitumgebung:** Dedizierte Linux-VM mit Docker Compose
+- **vCPUs / RAM / Disk:** `4` vCPUs, `4 GB` RAM, `40 GB` SSD-Speicher
+- **Stockfish-Worker-Pool:** `3` parallele Stockfish-Prozesse (`Threads = 1`, `Hash = 64 MB` pro Prozess) — lässt mindestens `1` vCPU innerhalb der VM für OS/API/SQLite frei
+- **Engine-Build:** Stockfish 19 mit passendem `x86-64-avx2`-Build *(vorausgesetzt, die Ziel-VM reicht `avx2` via Proxmox-CPU-Typ `host` tatsächlich durch)*
+- **Storage-Trennung:** SQLite-WAL-Datenbank auf der `256 GB` SSD (innerhalb der `40 GB` VM-Disk); WAL-sichere Backups auf der zusätzlichen `1 TB` HDD
+- **Ressourcenkontrolle:** Konfigurierbare CPU- und RAM-Limits auf VM- und Container-Ebene
+
+> [!IMPORTANT]
+> Die Hardware ist damit grundsätzlich identifiziert. **Unbestätigt und vor dem produktiven Deployment (Phase 6) zwingend zu prüfen** bleiben:
+> 1. Tatsächliche Proxmox-Host-Auslastung (inkl. Parallelbetrieb von Polar / ggf. Jarvis)
+> 2. Verfügbare CPU-Flags innerhalb der Ziel-VM (`avx2`, `bmi2`, `popcnt`)
+> 3. Empirische Stockfish-19-Performance (`stockfish bench` und `chesslab benchmark`) innerhalb der Ziel-VM
+
+### 2.1 Verbindliche Ziel-VM-Verifikations-Checkliste (vor produktiver Worker-Dimensionierung / Phase 6)
 ```bash
 # Auf dem Proxmox-Host / Ziel-Guest ausführen:
 lscpu | grep -E "Model name|CPU\(s\)|Flags"
@@ -29,6 +52,13 @@ free -h
 df -h
 # Nach Installation der offiziellen stabilen Stockfish-19-Linux-Binary:
 stockfish bench 16 1 13
+# Reproduzierbarer Ziel-VM-Benchmark (Phase-4-Protokoll vor Produktivbetrieb):
+.venv/bin/python -m chesslab.cli engine-info --bench
+.venv/bin/python -m chesslab.cli benchmark --profiles quick,standard --games-per-mode 1 --workers 3
+# Verifiziert auf HP ProDesk 400 G5 MT (4 vCPUs, 4 GB RAM, 3 Worker, 64 MB Hash):
+# - Effektive NPS je Worker und 3-Worker-Skalierung (ohne CPU-Throttling von Polar/Proxmox)
+# - Peak-RAM unter 4 GB Limit (Ziel: <= 1.2 GB für 3x SF19 + Python + OS-Reserve)
+# - SQLite-WAL-I/O auf der 256-GB-SSD & Backup-Durchsatz auf der 1-TB-HDD
 ```
 
 ### 2.2 Technische Anforderungen & Plattformunterschiede (macOS arm64 vs. Linux x86-64)

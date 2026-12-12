@@ -1,0 +1,60 @@
+{
+  "sample_counts": {
+    "total": 24,
+    "quiet": 10,
+    "moderate": 6,
+    "critical": 8
+  },
+  "wall_seconds": 1280.39,
+  "by_profile": {
+    "quick": {
+      "positions": 24,
+      "best_move_agreement_pct": 70.8,
+      "equivalent_or_best_pct": 91.7,
+      "median_abs_cp_diff_vs_10m": 18.0,
+      "mean_abs_cp_diff_vs_10m": 23.3,
+      "median_depth": 16,
+      "median_wall_ms": 595,
+      "time_capped_count": 0,
+      "legal_pv_pct": 100.0,
+      "mate_agreement_vs_10m": "0/0"
+    },
+    "standard": {
+      "positions": 24,
+      "best_move_agreement_pct": 87.5,
+      "equivalent_or_best_pct": 100.0,
+      "median_abs_cp_diff_vs_10m": 11.5,
+      "mean_abs_cp_diff_vs_10m": 20.2,
+      "median_depth": 20,
+      "median_wall_ms": 2751,
+      "time_capped_count": 0,
+      "legal_pv_pct": 100.0,
+      "mate_agreement_vs_10m": "0/0"
+    },
+    "deep": {
+      "positions": 24,
+      "best_move_agreement_pct": 95.8,
+      "equivalent_or_best_pct": 100.0,
+      "median_abs_cp_diff_vs_10m": 12.5,
+      "mean_abs_cp_diff_vs_10m": 17.2,
+      "median_depth": 24,
+      "median_wall_ms": 10048,
+      "time_capped_count": 0,
+      "legal_pv_pct": 100.0,
+      "mate_agreement_vs_10m": "0/0"
+    },
+    "validation": {
+      "positions": 24,
+      "best_move_agreement_pct": 100.0,
+      "equivalent_or_best_pct": 100.0,
+      "median_abs_cp_diff_vs_10m": 0.0,
+      "mean_abs_cp_diff_vs_10m": 0,
+      "median_depth": 29,
+      "median_wall_ms": 39148,
+      "time_capped_count": 0,
+      "legal_pv_pct": 100.0,
+      "mate_agreement_vs_10m": "0/0"
+    }
+  },
+  "note": "10M-node Validation is a deeper approximation reference, NOT absolute ground truth."
+}

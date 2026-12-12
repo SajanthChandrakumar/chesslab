@@ -233,9 +233,18 @@ def classify_ply(
         move_accuracy = out.move_accuracy
         model_missing_reason = out.missing_reason
         model_rationale = out.rationale
-    elif mate_res.transition_type not in ("missing", "terminal_loss", "terminal_draw"):
-        # Non-CP mate transition: derive transparent Win%/WDL loss without synthetic CP!
-        if cfg.scale_type == "stockfish_wdl" and raw_wdl_loss_pp is not None:
+    elif mate_res.transition_type not in ("missing", "terminal_loss", "terminal_draw") or (
+        mate_res.transition_type == "terminal_draw"
+        and mate_res.override_category not in (None, "insufficient_data")
+    ):
+        # Non-CP mate transition or induced automatic draw: derive transparent loss without synthetic CP!
+        if mate_res.transition_type == "terminal_draw" and w_best_mover is not None:
+            raw_model_loss = round(w_best_mover - 50.0, 6)
+            clamped_model_loss = max(0.0, raw_model_loss)
+            mover_score_best = w_best_mover
+            mover_score_played = 50.0
+            white_win_after = 50.0
+        elif cfg.scale_type == "stockfish_wdl" and raw_wdl_loss_pp is not None:
             raw_model_loss = raw_wdl_loss_pp
             clamped_model_loss = max(0.0, raw_wdl_loss_pp)
             mover_score_best = wdl_best

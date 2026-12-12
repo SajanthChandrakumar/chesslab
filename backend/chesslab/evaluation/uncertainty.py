@@ -60,11 +60,15 @@ def assess_ply_quality(
     uncertain_reasons: list[str] = []
 
     # 1. Missing engine data
+    is_induced_draw = (
+        mate_transition.transition_type == "terminal_draw"
+        and mate_transition.override_category not in (None, "insufficient_data")
+    )
     if free is None:
         insufficient_reasons.append("missing_free_evaluation")
     elif free.is_terminal:
         insufficient_reasons.append(f"terminal_position_before_move:{free.terminal_type or 'unknown'}")
-    elif free.best_move_uci != ctx.uci and played is None:
+    elif free.best_move_uci != ctx.uci and played is None and not is_induced_draw:
         insufficient_reasons.append("missing_played_restricted_evaluation")
 
     if model_missing_reason is not None:
@@ -123,7 +127,7 @@ def assess_ply_quality(
         uncertain_reasons.append("root_contradiction")
 
     # 8. Negative evaluation loss spike (raw value preserved unchanged)
-    if raw_model_loss is not None and raw_model_loss < 0.0:
+    if raw_model_loss is not None and raw_model_loss < 0.0 and not is_induced_draw:
         neg_limit = (
             negative_loss_uncertain_cp if scale_type == "cp" else negative_loss_uncertain_pp
         )
